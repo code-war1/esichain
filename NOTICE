@@ -1,0 +1,8 @@
+ESI Chain
+Copyright 2026 ESI Chain contributors
+
+This product includes software developed by the ESI Chain contributors.
+
+Third-party components bundled in this repository:
+- apps/qr-payments/vendor/jsQR.js - jsQR, Apache License 2.0 (see apps/qr-payments/vendor/jsQR.LICENSE)
+- apps/qr-payments/vendor/qrcode.js - QR Code Generator for JavaScript, Copyright (c) 2009 Kazuhiko Arase, MIT License

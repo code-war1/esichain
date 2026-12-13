@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#F5B800">
+<link rel="icon" href="/wallet/icon-192.png"><link rel="manifest" href="/wallet/manifest.webmanifest"><link rel="apple-touch-icon" href="/wallet/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><title>ESI Wallet (TEST MODE)</title>
+<link rel="stylesheet" href="/shared/brand.css">
+<style>
+video{width:100%;border-radius:16px;background:#16213A;aspect-ratio:1/1;object-fit:cover}
+.frame{position:relative}
+.frame:after{content:"";position:absolute;inset:18%;border:3px solid var(--sun);border-radius:18px;pointer-events:none}
+.amtline{display:flex;align-items:baseline;gap:8px}
+.back{background:none;border:0;color:var(--teal);font-size:15px;padding:6px 0;cursor:pointer}
+</style></head>
+<body><div class="app">
+<div class="testbar">TEST MODE – no real funds</div>
+<header class="top"><div class="logo">ESI CHAIN<small>WALLET</small></div><div class="chip" id="chain">esi-testnet-local</div></header>
+<main id="main"></main>
+</div>
+<script src="/vendor/jsQR.js"></script>
+<script type="module" src="app.js"></script>
+</body></html>

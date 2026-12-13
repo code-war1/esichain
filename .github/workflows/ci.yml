@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  chain:
+    name: Build and test the chain
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - name: Verify modules
+        run: go mod verify
+      - name: Build
+        run: |
+          go build ./...
+          go build -o build/esichaind ./chain/cmd/esichaind
+          ./build/esichaind version
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test -mod=readonly -timeout 30m ./...
+      - name: Cross-compile arm64 (Raspberry Pi, Android)
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o build/esichaind-linux-arm64 ./chain/cmd/esichaind
+
+  scripts:
+    name: Check shell scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax check
+        run: |
+          for f in node/testnet/*.sh node/home-node/*.sh mobile/*.sh mobile/esi-node-android/*.sh; do
+            bash -n "$f"
+          done
+      - name: Python syntax check
+        run: python3 -m py_compile node/scripts/set-config.py node/home-node/status.py
+
+  apps:
+    name: Check the Node apps
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Syntax check
+        run: |
+          node --check apps/faucet/faucet.mjs
+          for f in apps/qr-payments/server/*.mjs apps/qr-payments/shared/*.mjs; do node --check "$f"; done

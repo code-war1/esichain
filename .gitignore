@@ -1,0 +1,72 @@
+# Secrets and keys: never commit
+*.env
+.env
+.env.*
+*.pem
+*.key
+*.keystore
+*.jks
+node_key.json
+priv_validator_key.json
+priv_validator_state.json
+**/keyring-*/
+**/keyring-test/
+**/keyring-file/
+**/keyring-os/
+**/mnemonics/
+internal-token
+mnemonic*.txt
+*.mnemonic
+
+# Chain data and runtime state
+**/testnet/data/
+**/phone-node-test/
+**/home-node-test/
+node/data/
+data/
+*.db/
+*.log
+*.pid
+pid
+node.env
+faucet-state.json
+*-ledger.json
+ledger.json
+addresses.json
+peers.txt
+genesis.json
+validator.json
+validator-address
+create-validator.json
+
+# Build outputs and binaries
+bin/
+build/
+dist/
+release/
+/esichaind
+/esichaind-*
+*.so
+*.apk
+*.apk.idsig
+*.aab
+*.class
+*.dex
+
+# Dependencies
+node_modules/
+vendor/node_modules/
+
+# Proof material and screenshots
+proof/
+screenshots/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+*.swp
+
+# Keep the chain command source (directory named esichaind)
+!chain/cmd/esichaind/
+!chain/cmd/esichaind/**
