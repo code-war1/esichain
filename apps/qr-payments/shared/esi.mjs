@@ -10,7 +10,7 @@ export const DENOMS = {
 
 // Proposed fee parameters (targets, not measured).
 export const FEE = {
-  gas: 110000,              // measured on the local test chain: bank send ~77k gas x 1.4 safety margin
+  gas: 80000,               // assumed gas for one QR payment (proposal, see docs/fee-design.md)
   minGasPrice: 0.005,       // uesi per gas unit (proposal)
   get uesi() { return Math.ceil(this.gas * this.minGasPrice); }, // 400 uesi = 0.0004 ESI
 };
