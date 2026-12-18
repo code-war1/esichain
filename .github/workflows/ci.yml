@@ -67,6 +67,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Syntax check
+      - name: Syntax check and unit tests
         run: |
           node --check apps/faucet/faucet.mjs
+          node --test apps/faucet/faucet.test.mjs
