@@ -1,0 +1,34 @@
+{
+  "profile": "testnet",
+  "status": "ACTIVE (local & Stage 2 testnet)",
+  "brief_version": "2026-12-18",
+  "description": "Short unbonding and slashing windows for rapid testnet iteration and rehearsals.",
+  "staking": {
+    "bond_denom": "uesi",
+    "unbonding_time": "600s"
+  },
+  "slashing": {
+    "signed_blocks_window": "1000",
+    "min_signed_per_window": "0.050000000000000000",
+    "downtime_jail_duration": "600s",
+    "slash_fraction_downtime": "0.000100000000000000",
+    "slash_fraction_double_sign": "0.050000000000000000"
+  },
+  "mint": {
+    "mint_denom": "uesi",
+    "blocks_per_year": "15768000",
+    "initial_inflation": "0.031250000000000000"
+  },
+  "distribution": {
+    "community_tax": "0.020000000000000000"
+  },
+  "gov": {
+    "quorum": "0.334000000000000000",
+    "threshold": "0.500000000000000000",
+    "veto_threshold": "0.334000000000000000",
+    "voting_period": "604800s",
+    "expedited_voting_period": "86400s",
+    "min_deposit_uesi": "10000000000",
+    "expedited_min_deposit_uesi": "50000000000"
+  }
+}

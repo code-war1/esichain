@@ -16,6 +16,15 @@ DATA="${ESI_TESTNET_DATA:-$DIR/data}"
 KR="$DATA/keyring-home"
 N="${ESI_VALIDATORS:-3}"
 BOUNTY_POOL_ESI="${ESI_BOUNTY_POOL_ESI:-10000000}"
+PROFILE="${ESI_PROFILE:-testnet}"
+PROFILE_FILE="$DIR/../profiles/${PROFILE}.json"
+if [ ! -f "$PROFILE_FILE" ]; then
+  echo "ERROR: unknown ESI_PROFILE='$PROFILE' (missing $PROFILE_FILE)" >&2
+  exit 1
+fi
+if [[ "$PROFILE" == *DRAFT* ]]; then
+  echo "WARNING: Using DRAFT parameter profile ($PROFILE_FILE) — NOT FOR PRODUCTION (dry-run / genesis check only)" >&2
+fi
 BASE_RPC_PORT="${ESI_BASE_RPC_PORT:-26657}"
 BASE_P2P_PORT="${ESI_BASE_P2P_PORT:-26656}"
 BASE_ABCI_PORT="${ESI_BASE_ABCI_PORT:-26658}"
@@ -72,10 +81,11 @@ k add validator-delegation  --multisig "valdel-signer-1,valdel-signer-2,valdel-s
 k add liquidity-reserve     --multisig "liq-signer-1,liq-signer-2,liq-signer-3,liq-signer-4,liq-signer-5" --multisig-threshold 3 >/dev/null 2>&1
 
 # 4. Add genesis accounts & convert vested pools to PeriodicVestingAccount
-python3 - "$DIR/allocation.json" "$KR" "$BIN" "$H0" "$BOUNTY_POOL_ESI" <<'PY'
+python3 - "$DIR/allocation.json" "$PROFILE_FILE" "$KR" "$BIN" "$H0" "$BOUNTY_POOL_ESI" <<'PY'
 import datetime, json, subprocess, sys
 
-alloc_path, kr, bin_, h0, bounty_esi_str = sys.argv[1:6]
+alloc_path, profile_path, kr, bin_, h0, bounty_esi_str = sys.argv[1:7]
+prof = json.load(open(profile_path))
 bounty_esi = int(bounty_esi_str)
 if bounty_esi < 0 or bounty_esi > 200_000_000:
     raise SystemExit(f"ESI_BOUNTY_POOL_ESI out of range (0..200000000): {bounty_esi}")
@@ -181,16 +191,19 @@ assert converted == len(vesting_targets), f"converted {converted} != expected {l
 g["app_state"]["auth"]["accounts"] = new_auth_accounts
 
 s = g["app_state"]
-s["staking"]["params"]["bond_denom"] = "uesi"
-s["staking"]["params"]["unbonding_time"] = "600s"
-s["mint"]["params"]["mint_denom"] = "uesi"
-s["mint"]["params"]["blocks_per_year"] = str(365 * 24 * 3600 // 2)
-s["mint"]["minter"]["inflation"] = "0.031250000000000000"
-s["distribution"]["params"]["community_tax"] = "0.020000000000000000"
-s["slashing"]["params"]["signed_blocks_window"] = "1000"
-s["slashing"]["params"]["downtime_jail_duration"] = "600s"
+s["staking"]["params"]["bond_denom"] = prof["staking"]["bond_denom"]
+s["staking"]["params"]["unbonding_time"] = prof["staking"]["unbonding_time"]
+s["mint"]["params"]["mint_denom"] = prof["mint"]["mint_denom"]
+s["mint"]["params"]["blocks_per_year"] = str(prof["mint"]["blocks_per_year"])
+s["mint"]["minter"]["inflation"] = prof["mint"]["initial_inflation"]
+s["distribution"]["params"]["community_tax"] = prof["distribution"]["community_tax"]
+s["slashing"]["params"]["signed_blocks_window"] = str(prof["slashing"]["signed_blocks_window"])
+s["slashing"]["params"]["min_signed_per_window"] = prof["slashing"]["min_signed_per_window"]
+s["slashing"]["params"]["downtime_jail_duration"] = prof["slashing"]["downtime_jail_duration"]
+s["slashing"]["params"]["slash_fraction_downtime"] = prof["slashing"]["slash_fraction_downtime"]
+s["slashing"]["params"]["slash_fraction_double_sign"] = prof["slashing"]["slash_fraction_double_sign"]
 
-gov_cfg = a["governance_params"]
+gov_cfg = prof["gov"]
 s["gov"]["params"]["quorum"] = gov_cfg["quorum"]
 s["gov"]["params"]["threshold"] = gov_cfg["threshold"]
 s["gov"]["params"]["veto_threshold"] = gov_cfg["veto_threshold"]

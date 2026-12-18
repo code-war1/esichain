@@ -1,0 +1,42 @@
+{
+  "profile": "mainnet.DRAFT",
+  "status": "DRAFT — NOT FOR PRODUCTION (pending Founder sign-off)",
+  "brief_version": "2026-12-18",
+  "description": "DRAFT mainnet parameter profile matching 18 Dec 2026 Master Brief L5 & L13. Do not launch mainnet with this profile until Founder sign-off and L10 block-time calibration.",
+  "staking": {
+    "bond_denom": "uesi",
+    "unbonding_time": "1814400s"
+  },
+  "slashing": {
+    "signed_blocks_window": "10000",
+    "min_signed_per_window": "0.050000000000000000",
+    "downtime_jail_duration": "600s",
+    "slash_fraction_downtime": "0.000100000000000000",
+    "slash_fraction_double_sign": "0.050000000000000000",
+    "double_sign_tombstone": true
+  },
+  "mint": {
+    "mint_denom": "uesi",
+    "blocks_per_year": "15768000",
+    "initial_inflation": "0.031250000000000000",
+    "_l10_note": "Calibrate blocks_per_year from measured Stage 2 / public testnet average block time before mainnet genesis."
+  },
+  "distribution": {
+    "community_tax": "0.020000000000000000"
+  },
+  "gov": {
+    "quorum": "0.334000000000000000",
+    "threshold": "0.500000000000000000",
+    "veto_threshold": "0.334000000000000000",
+    "voting_period": "604800s",
+    "expedited_voting_period": "86400s",
+    "min_deposit_uesi": "10000000000",
+    "expedited_min_deposit_uesi": "50000000000"
+  },
+  "validator_set_targets": {
+    "min_validators_target": 30,
+    "min_validators_hard_floor": 20,
+    "max_single_validator_stake_pct": 10,
+    "max_host_cloud_country_stake_pct": 33.3
+  }
+}

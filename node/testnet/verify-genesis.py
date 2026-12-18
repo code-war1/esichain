@@ -55,6 +55,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("data_dir", help="Testnet data directory (contains genesis.json, addresses.json, keyring-home)")
     ap.add_argument("--bin", dest="binary", default="", help="Path to esichaind binary (for multisig keyring check)")
+    ap.add_argument("--profile", default="testnet", help="Parameter profile name under node/profiles/ (default: testnet)")
     args = ap.parse_args()
 
     gen_path = os.path.join(args.data_dir, "genesis.json")
@@ -139,9 +140,40 @@ def main():
         if psum != expected_uesi:
             fail(f"{name} sum(periods)={psum} != {expected_uesi}")
 
-    # 4. Check governance params
+    # 4. Check profile params (staking, slashing, mint, distribution, gov)
+    prof_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "profiles", f"{args.profile}.json")
+    if not os.path.isfile(prof_path):
+        fail(f"profile file not found: {prof_path}")
+    prof = json.load(open(prof_path))
+
+    st_params = g["app_state"]["staking"]["params"]
+    for k in ("bond_denom", "unbonding_time"):
+        if st_params.get(k) != prof["staking"][k]:
+            fail(f"staking.params.{k} mismatch: actual={st_params.get(k)}, expected={prof['staking'][k]}")
+
+    sl_params = g["app_state"]["slashing"]["params"]
+    for k in ("signed_blocks_window", "min_signed_per_window", "downtime_jail_duration", "slash_fraction_downtime", "slash_fraction_double_sign"):
+        if str(sl_params.get(k)) != str(prof["slashing"][k]):
+            fail(f"slashing.params.{k} mismatch: actual={sl_params.get(k)}, expected={prof['slashing'][k]}")
+
+    if g["app_state"]["mint"]["params"].get("mint_denom") != prof["mint"]["mint_denom"]:
+        fail(f"mint.params.mint_denom mismatch")
+    if str(g["app_state"]["mint"]["params"].get("blocks_per_year")) != str(prof["mint"]["blocks_per_year"]):
+        fail(f"mint.params.blocks_per_year mismatch")
+    if g["app_state"]["distribution"]["params"].get("community_tax") != prof["distribution"]["community_tax"]:
+        fail(f"distribution.params.community_tax mismatch")
+
     gov_params = g["app_state"]["gov"]["params"]
-    for k, expected_v in EXPECTED_GOV.items():
+    expected_gov = {
+        "quorum": prof["gov"]["quorum"],
+        "threshold": prof["gov"]["threshold"],
+        "veto_threshold": prof["gov"]["veto_threshold"],
+        "voting_period": prof["gov"]["voting_period"],
+        "expedited_voting_period": prof["gov"]["expedited_voting_period"],
+        "min_deposit": [{"denom": "uesi", "amount": prof["gov"]["min_deposit_uesi"]}],
+        "expedited_min_deposit": [{"denom": "uesi", "amount": prof["gov"]["expedited_min_deposit_uesi"]}],
+    }
+    for k, expected_v in expected_gov.items():
         if gov_params.get(k) != expected_v:
             fail(f"gov.params.{k} mismatch: actual={gov_params.get(k)}, expected={expected_v}")
 
@@ -161,7 +193,7 @@ def main():
 
     print("PASS: genesis supply = 1,200,000,000 ESI (1,200,000,000,000,000 uesi), 0 unassigned")
     print(f"PASS: 7 buckets exact match; {len(EXPECTED_VESTED)} PeriodicVestingAccounts verified (12m cliff + 36m monthly)")
-    print(f"PASS: governance params verified (voting_period=604800s, min_deposit=10,000 ESI, expedited=50,000 ESI)")
+    print(f"PASS: profile '{args.profile}' verified (unbonding={prof['staking']['unbonding_time']}, signed_blocks_window={prof['slashing']['signed_blocks_window']}, voting_period={prof['gov']['voting_period']})")
     # 6. Explicit Treasury Option B (L4) verification: 3-of-5 multisig (treasury-signer-1..5) + 240M ESI PeriodicVestingAccount
     if args.binary and os.path.isdir(kr_path):
         t_out = subprocess.check_output(
