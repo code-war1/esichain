@@ -133,7 +133,8 @@ var (
 				Config: appconfig.WrapAny(&authmodulev1.Module{
 					Bech32Prefix:                AccountAddressPrefix,
 					ModuleAccountPermissions:    moduleAccPerms,
-					EnableUnorderedTransactions: true,
+					// SECURITY: unordered transactions disabled per Phase 1 hardening.
+					EnableUnorderedTransactions: false,
 				}),
 			},
 			{

@@ -70,3 +70,6 @@ screenshots/
 # Keep the chain command source (directory named esichaind)
 !chain/cmd/esichaind/
 !chain/cmd/esichaind/**
+
+# Test coverage
+coverage.out

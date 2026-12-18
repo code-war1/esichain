@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"math/rand"
+	"crypto/rand"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	cmtconfig "github.com/cometbft/cometbft/config"
 	types "github.com/cometbft/cometbft/types"
@@ -48,7 +48,7 @@ var (
 	flagStartingIPAddress     = "starting-ip-address"
 )
 
-const nodeDirPerm = 0o755
+const nodeDirPerm = 0o750
 
 type initArgs struct {
 	algo                   string
@@ -347,11 +347,11 @@ func initTestnetFiles(
 }
 
 func writeFile(file, dir string, contents []byte) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("could not create directory %q: %w", dir, err)
 	}
 
-	if err := os.WriteFile(file, contents, 0o644); err != nil {
+	if err := os.WriteFile(file, contents, 0o600); err != nil {
 		return err
 	}
 
@@ -472,18 +472,25 @@ func copyFile(src, dstDir string) (int64, error) {
 	// Extract the file name from the source path
 	fileName := filepath.Base(src)
 
-	// Create the full destination path (directory + file name)
-	dst := filepath.Join(dstDir, fileName)
+	srcRoot, err := os.OpenRoot(filepath.Dir(src))
+	if err != nil {
+		return 0, err
+	}
+	defer srcRoot.Close()
 
-	// Open the source file
-	sourceFile, err := os.Open(src)
+	sourceFile, err := srcRoot.Open(fileName)
 	if err != nil {
 		return 0, err
 	}
 	defer sourceFile.Close()
 
-	// Create the destination file
-	destinationFile, err := os.Create(dst)
+	dstRoot, err := os.OpenRoot(dstDir)
+	if err != nil {
+		return 0, err
+	}
+	defer dstRoot.Close()
+
+	destinationFile, err := dstRoot.Create(fileName)
 	if err != nil {
 		return 0, err
 	}
@@ -530,11 +537,15 @@ func isSubDir(src, dstDir string) (bool, error) {
 // generateRandomString generates a random string of the specified length.
 func generateRandomString(length int) string {
 	const charset = "abcdefghijklmnopqrstuvwxyz0123456789"
-	var seededRand *rand.Rand = rand.New(rand.NewSource(time.Now().UnixNano()))
+	maxIdx := big.NewInt(int64(len(charset)))
 
 	b := make([]byte, length)
 	for i := range b {
-		b[i] = charset[seededRand.Intn(len(charset))]
+		n, err := rand.Int(rand.Reader, maxIdx)
+		if err != nil {
+			panic(fmt.Errorf("crypto/rand failed: %w", err))
+		}
+		b[i] = charset[n.Int64()]
 	}
 	return string(b)
 }
