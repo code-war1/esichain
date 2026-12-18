@@ -100,11 +100,12 @@ func (mockAccountKeeper) GetModuleAccount(_ context.Context, name string) sdk.Mo
 }
 
 type mintTestEnv struct {
-	ctx     sdk.Context
-	keeper  mintkeeper.Keeper
-	bank    *mockBankKeeper
-	staking *mockStakingKeeper
-	mintFn  mintkeeper.MintFn
+	ctx      sdk.Context
+	storeKey storetypes.StoreKey
+	keeper   mintkeeper.Keeper
+	bank     *mockBankKeeper
+	staking  *mockStakingKeeper
+	mintFn   mintkeeper.MintFn
 }
 
 func newMintTestEnv(t *testing.T, initialSupply sdkmath.Int, blocksPerYear uint64, initState bool) *mintTestEnv {
@@ -136,11 +137,12 @@ func newMintTestEnv(t *testing.T, initialSupply sdkmath.Int, blocksPerYear uint6
 	}
 
 	return &mintTestEnv{
-		ctx:     tctx.Ctx.WithBlockTime(time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)),
-		keeper:  k,
-		bank:    bank,
-		staking: staking,
-		mintFn:  ESICappedMintFn(),
+		ctx:      tctx.Ctx.WithBlockTime(time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)),
+		storeKey: key,
+		keeper:   k,
+		bank:     bank,
+		staking:  staking,
+		mintFn:   ESICappedMintFn(func() storetypes.StoreKey { return key }),
 	}
 }
 
@@ -292,4 +294,97 @@ func TestPhase1ModuleAccountPermissions(t *testing.T) {
 	// Confirm removed Phase 2 / unneeded modules are absent from module account permissions
 	require.NotContains(t, perms, "nft")
 	require.NotContains(t, perms, "interchainaccounts")
+}
+
+func TestESICappedMintFn_BurnDoesNotAllowRemintingMidEmission(t *testing.T) {
+	genesis := testESI(1_200_000_000)
+	const bpy uint64 = 100
+	env := newMintTestEnv(t, genesis, bpy, true)
+
+	// Block 1: initializes total_ever_minted = genesis, then mints block1Amt.
+	require.NoError(t, env.mintFn(env.ctx, &env.keeper))
+	block1Amt := env.bank.get(env.bank.everMinted, testUesi)
+	require.True(t, block1Amt.IsPositive())
+
+	ever1, found, err := GetTotalEverMinted(env.ctx, env.storeKey)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, genesis.Add(block1Amt), ever1)
+
+	// Simulate burning 100,000,000 ESI from current supply.
+	burnAmt := testESI(100_000_000)
+	env.bank.supply[testUesi] = env.bank.supply[testUesi].Sub(burnAmt)
+
+	// Block 2: remaining MUST be computed from MaxSupplyUesi - ever1, NOT MaxSupplyUesi - currentSupply.
+	require.NoError(t, env.mintFn(env.ctx, &env.keeper))
+	expectedRem := MaxSupplyUesi.Sub(ever1)
+	expectedAnnual := sdkmath.LegacyNewDecFromInt(expectedRem).Mul(EmissionRatePerYear)
+	expectedBlock2Amt := expectedAnnual.QuoInt(sdkmath.NewIntFromUint64(bpy)).TruncateInt()
+
+	totalEmitted := env.bank.get(env.bank.everMinted, testUesi)
+	require.Equal(t, block1Amt.Add(expectedBlock2Amt), totalEmitted)
+
+	ever2, found, err := GetTotalEverMinted(env.ctx, env.storeKey)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, ever1.Add(expectedBlock2Amt), ever2)
+}
+
+func TestESICappedMintFn_BurnAtCapNeverRemints(t *testing.T) {
+	// Start 500 uesi below cap with bpy=1 and rate=2 so block 1 hits the exact 1.5B cap.
+	origRate := EmissionRatePerYear
+	EmissionRatePerYear = sdkmath.LegacyNewDec(2)
+	defer func() { EmissionRatePerYear = origRate }()
+
+	rem := sdkmath.NewInt(500)
+	env := newMintTestEnv(t, MaxSupplyUesi.Sub(rem), 1, true)
+	require.NoError(t, env.mintFn(env.ctx, &env.keeper))
+
+	ever, found, err := GetTotalEverMinted(env.ctx, env.storeKey)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, MaxSupplyUesi, ever)
+	require.Equal(t, rem, env.bank.get(env.bank.everMinted, testUesi))
+
+	// Burn 500,000,000 ESI after reaching the 1.5B cap.
+	env.bank.supply[testUesi] = env.bank.supply[testUesi].Sub(testESI(500_000_000))
+
+	// Subsequent blocks must mint 0 forever.
+	for i := 0; i < 10; i++ {
+		require.NoError(t, env.mintFn(env.ctx, &env.keeper))
+	}
+	require.Equal(t, rem, env.bank.get(env.bank.everMinted, testUesi))
+	minter, err := env.keeper.Minter.Get(env.ctx)
+	require.NoError(t, err)
+	require.True(t, minter.Inflation.IsZero())
+	require.True(t, minter.AnnualProvisions.IsZero())
+}
+
+func TestESICappedMintFn_MultiBlockStatePersistence(t *testing.T) {
+	genesis := testESI(1_200_000_000)
+	const bpy uint64 = 100
+	env := newMintTestEnv(t, genesis, bpy, true)
+
+	for i := 0; i < 25; i++ {
+		require.NoError(t, env.mintFn(env.ctx, &env.keeper))
+	}
+	ever, found, err := GetTotalEverMinted(env.ctx, env.storeKey)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.Equal(t, genesis.Add(env.bank.get(env.bank.everMinted, testUesi)), ever)
+	require.True(t, ever.LTE(MaxSupplyUesi))
+}
+
+func TestESICappedMintFn_StoreKeyAndCorruptStateErrors(t *testing.T) {
+	t.Run("nil_store_key", func(t *testing.T) {
+		env := newMintTestEnv(t, testESI(1_200_000_000), 1000, true)
+		nilFn := ESICappedMintFn(func() storetypes.StoreKey { return nil })
+		require.ErrorContains(t, nilFn(env.ctx, &env.keeper), "mint store key is nil")
+	})
+
+	t.Run("corrupt_persisted_total", func(t *testing.T) {
+		env := newMintTestEnv(t, testESI(1_200_000_000), 1000, true)
+		env.ctx.KVStore(env.storeKey).Set(TotalEverMintedKey, []byte("not-a-number"))
+		require.ErrorContains(t, env.mintFn(env.ctx, &env.keeper), "invalid persisted total_ever_minted")
+	})
 }

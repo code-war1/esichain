@@ -7,7 +7,7 @@
 - **Native coin:** ESI
 - **Base denomination:** `uesi`
 - **Decimals:** **6** (confirmed; `1 ESI = 1,000,000 uesi`)
-- **Maximum supply (hard cap):** **1,500,000,000 ESI** (`1,500,000,000,000,000 uesi`)
+- **Maximum supply (hard cap — L3 Founder decision):** **1,500,000,000 ESI EVER minted** (`1,500,000,000,000,000 uesi`). `ESICappedMintFn` (`chain/app/esi_emission.go`) persists cumulative `total_ever_minted` (1.2B genesis + all block emissions) in the `x/mint` KVStore; burned ESI is permanently removed from supply and can never be re-minted.
 - **Genesis vs. emissions:** 1,200,000,000 ESI (80%) allocated at genesis; 300,000,000 ESI (20%) reserved for staking emissions via `x/mint` (`ESICappedMintFn`, releasing 12.5% of the remaining unminted reserve per year — ~37.5M ESI in year one).
 
 ## Tokenomics Allocation Table (1,500,000,000 ESI)
@@ -34,7 +34,7 @@ The founder personally holds only the 8% Founder grant. Every other pool is cont
 |---|---:|---|---|
 | Founder grant | 8% | Founder's own periodic vesting account | 12-month cliff (nothing unlocked in year 1), then 36 equal monthly unlocks (1/36 per month) |
 | Staking emissions | 20% | Protocol (`x/mint` module) | Emitted automatically to stakers; nobody can spend it directly |
-| Treasury | 16% | On-chain governance (`x/gov`) | Spendable only by public governance proposal and stake-weighted vote; 12-month cliff + 36 equal monthly unlocks (design options under review before implementation) |
+| Treasury | 16% | 3-of-5 multi-signature (`treasury-signer-1..5`) → On-chain governance (`x/gov`) Community Pool (Option B / L4) | 12-month cliff + 36 equal monthly unlocks (`PeriodicVestingAccount`); each monthly unlock is swept into the `x/distribution` Community Pool via `node/testnet/treasury-sweep.sh` (`MsgFundCommunityPool` only) and can then be spent only by governance vote |
 | Ecosystem development | 20% | 3-of-5 multi-signature grants committee | 12-month cliff + 36 equal monthly unlocks; grants published on chain with public reports |
 | Community | 14% | 3-of-5 multi-signature (bug bounty sub-wallet: 2-of-3 multi-signature) | No cliff (funds early users, testnet contributors, and bug bounties in year 1); bounty payouts vest 25% immediately + 75% monthly over 6 months |
 | Validator delegation | 8% | 3-of-5 multi-signature | No cliff; only delegated to validators, never sold; delegation rules published |
@@ -52,4 +52,4 @@ The founder personally holds only the 8% Founder grant. Every other pool is cont
 | `threshold` | `0.5` |
 | `veto_threshold` | `0.334` |
 
-> **Note:** Full genesis rebuild (`node/testnet/allocation.json` and `node/testnet/init.sh`) implementing these allocations, periodic vesting accounts, and test-only multi-signature pools is scheduled as Step 7 after Steps 1–4 verification.
+> **Note:** Implemented in `node/testnet/allocation.json`, `node/testnet/init.sh`, `node/testnet/verify-genesis.py`, and `chain/app/esi_emission.go` using test-only keys until mainnet key holders are named.
