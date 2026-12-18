@@ -10,7 +10,7 @@ import sys
 EXPECTED_GENESIS_UESI = 1_200_000_000_000_000
 EXPECTED_VESTED = {
     "ecosystem-development": 300_000_000_000_000,
-    "treasury-placeholder": 240_000_000_000_000,
+    "treasury": 240_000_000_000_000,
     "investor-reserve": 150_000_000_000_000,
     "founder": 120_000_000_000_000,
 }
@@ -25,6 +25,7 @@ EXPECTED_BUCKETS_ESI = {
 }
 EXPECTED_MULTISIG = {
     "ecosystem-development": (3, 5),
+    "treasury": (3, 5),
     "community": (3, 5),
     "bounty-pool": (2, 3),
     "investor-reserve": (3, 5),
@@ -161,8 +162,29 @@ def main():
     print("PASS: genesis supply = 1,200,000,000 ESI (1,200,000,000,000,000 uesi), 0 unassigned")
     print(f"PASS: 7 buckets exact match; {len(EXPECTED_VESTED)} PeriodicVestingAccounts verified (12m cliff + 36m monthly)")
     print(f"PASS: governance params verified (voting_period=604800s, min_deposit=10,000 ESI, expedited=50,000 ESI)")
+    # 6. Explicit Treasury Option B (L4) verification: 3-of-5 multisig (treasury-signer-1..5) + 240M ESI PeriodicVestingAccount
     if args.binary and os.path.isdir(kr_path):
-        print(f"PASS: {len(EXPECTED_MULTISIG)} multisig keys verified (five 3-of-5 pools + one 2-of-3 bounty sub-wallet)")
+        t_out = subprocess.check_output(
+            [args.binary, "keys", "show", "treasury", "--keyring-backend", "test", "--home", kr_path, "--output", "json"],
+            stderr=subprocess.DEVNULL,
+        ).decode()
+        t_info = json.loads(t_out)
+        t_pk = json.loads(t_info["pubkey"]) if isinstance(t_info["pubkey"], str) else t_info["pubkey"]
+        t_signer_pks = set()
+        for idx in range(1, 6):
+            s_out = subprocess.check_output(
+                [args.binary, "keys", "show", f"treasury-signer-{idx}", "--keyring-backend", "test", "--home", kr_path, "--output", "json"],
+                stderr=subprocess.DEVNULL,
+            ).decode()
+            s_info = json.loads(s_out)
+            s_pk = json.loads(s_info["pubkey"]) if isinstance(s_info["pubkey"], str) else s_info["pubkey"]
+            t_signer_pks.add(s_pk.get("key"))
+        multisig_pks = {k.get("key") for k in t_pk.get("public_keys", [])}
+        if multisig_pks != t_signer_pks:
+            fail("treasury multisig pubkeys do not match treasury-signer-1..5")
+
+    if args.binary and os.path.isdir(kr_path):
+        print(f"PASS: {len(EXPECTED_MULTISIG)} multisig keys verified (six 3-of-5 pools incl. Treasury Option B + one 2-of-3 bounty sub-wallet)")
 
 
 if __name__ == "__main__":

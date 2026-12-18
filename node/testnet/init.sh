@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Creates a fresh ESI Chain local test network matching the 18 Dec 2026 Master Brief.
 # - 1,500,000,000 ESI max supply: 1,200,000,000 ESI at genesis + 300,000,000 ESI x/mint reserve (0 unassigned).
-# - PeriodicVestingAccount (12-month cliff + 36 equal monthly unlocks) for Founder, Treasury placeholder,
+# - PeriodicVestingAccount (12-month cliff + 36 equal monthly unlocks) for Founder, Treasury (Option B 3-of-5),
 #   Investor reserve, and Ecosystem development.
-# - 3-of-5 multi-signature pools (Ecosystem, Community, Validator delegation, Investor, Liquidity)
+# - 3-of-5 multi-signature pools (Ecosystem, Treasury, Community, Validator delegation, Investor, Liquidity)
 #   and 2-of-3 multi-signature Bug Bounty sub-wallet inside Community.
 # - Confirmed governance params: 7d voting (604800s), 10,000 ESI min deposit, 50,000 ESI expedited min deposit.
 # - TEST ONLY: all keys use the unencrypted "test" keyring. Never reuse these keys for anything real.
@@ -47,13 +47,13 @@ for i in $(seq 0 $((N-1))); do
 done
 H0="$DATA/node0"
 
-# 1. Single test keys (validators, faucet, founder, treasury placeholder)
-for name in val0 val1 val2 faucet founder treasury-placeholder; do
+# 1. Single test keys (validators, faucet, founder)
+for name in val0 val1 val2 faucet founder; do
   add_key "$name"
 done
 
 # 2. Multi-sig signer keys (TEST ONLY)
-for prefix in eco comm inv valdel liq; do
+for prefix in eco treasury comm inv valdel liq; do
   for idx in 1 2 3 4 5; do
     add_key "${prefix}-signer-${idx}"
   done
@@ -64,6 +64,7 @@ done
 
 # 3. Create 3-of-5 and 2-of-3 multi-signature keys
 k add ecosystem-development --multisig "eco-signer-1,eco-signer-2,eco-signer-3,eco-signer-4,eco-signer-5" --multisig-threshold 3 >/dev/null 2>&1
+k add treasury              --multisig "treasury-signer-1,treasury-signer-2,treasury-signer-3,treasury-signer-4,treasury-signer-5" --multisig-threshold 3 >/dev/null 2>&1
 k add community             --multisig "comm-signer-1,comm-signer-2,comm-signer-3,comm-signer-4,comm-signer-5" --multisig-threshold 3 >/dev/null 2>&1
 k add bounty-pool           --multisig "bounty-signer-1,bounty-signer-2,bounty-signer-3" --multisig-threshold 2 >/dev/null 2>&1
 k add investor-reserve      --multisig "inv-signer-1,inv-signer-2,inv-signer-3,inv-signer-4,inv-signer-5" --multisig-threshold 3 >/dev/null 2>&1

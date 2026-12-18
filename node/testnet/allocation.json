@@ -46,6 +46,16 @@
         "eco-signer-5"
       ]
     },
+    "treasury": {
+      "threshold": 3,
+      "signers": [
+        "treasury-signer-1",
+        "treasury-signer-2",
+        "treasury-signer-3",
+        "treasury-signer-4",
+        "treasury-signer-5"
+      ]
+    },
     "community": {
       "threshold": 3,
       "signers": [
@@ -104,12 +114,12 @@
       "vesting": "periodic_12m_cliff_36m_monthly"
     },
     {
-      "name": "treasury-placeholder",
+      "name": "treasury",
       "bucket": "treasury",
       "esi": 240000000,
-      "control": "test-placeholder",
+      "control": "3-of-5 multisig",
       "vesting": "periodic_12m_cliff_36m_monthly",
-      "note": "PENDING Step 6 decision: Option A x/treasury vs Option B PeriodicVestingAccount + Community Pool"
+      "note": "Option B (Founder approved): 3-of-5 multisig PeriodicVestingAccount (treasury-signer-1..5); monthly unlocks swept to x/distribution Community Pool via node/testnet/treasury-sweep.sh (MsgFundCommunityPool only) so spending requires governance vote"
     },
     {
       "name": "community",
