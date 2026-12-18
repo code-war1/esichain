@@ -43,7 +43,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Syntax check
         run: |
-          for f in node/testnet/*.sh node/home-node/*.sh mobile/*.sh mobile/esi-node-android/*.sh; do
+          for f in node/testnet/*.sh node/home-node/*.sh; do
             bash -n "$f"
           done
       - name: Python syntax check
@@ -60,4 +60,3 @@ jobs:
       - name: Syntax check
         run: |
           node --check apps/faucet/faucet.mjs
-          for f in apps/qr-payments/server/*.mjs apps/qr-payments/shared/*.mjs; do node --check "$f"; done

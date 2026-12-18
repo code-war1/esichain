@@ -53,7 +53,7 @@ It waits until your node is synced. Then it creates a **password-protected key**
 4. To let other nodes connect in, forward port 26656 from Windows to WSL (`netsh interface portproxy …`). This is optional, because outgoing connections are enough to sync.
 
 ### Phones
-Use the **ESI Node** Android app (`mobile/`). It runs a full node only on Wi-Fi + charging by default. Validator mode is off by default, because phones sleep.
+The **ESI Node** Android prototype (`mobile/`) is archived on branch `phase2-archive` for Phase 2 (planned to return as a phone light node).
 
 ---
 
@@ -97,19 +97,3 @@ esichaind genesis gentx validator 1000000uesi --chain-id <chain-id> --moniker <n
 Run `become-validator.sh`, or `esichaind tx staking create-validator validator.json --from validator --gas auto --gas-prices 0.005uesi`.
 
 ---
-
-## 4. Staking and rewards (how you earn)
-- ESI has a **hard cap of 1.5 billion**. 1.2 billion exist at genesis. The other **300 million (the "staking" 20%) are created block by block as rewards**, like Bitcoin's mining reward but for staking instead of mining.
-- Each year the chain releases **12.5% of what's still unreleased**, so rewards **shrink over time**: about 37.5M ESI in year 1, and half of the remaining pool every ~5.2 years. The total can never pass 1.5B (code: `chain/app/esi_emission.go`).
-- Rewards go to validators **and** to anyone who stakes with them (delegators), in proportion to stake. The validator keeps its **commission** (default 5%), and 2% goes to the community pool.
-- **Yearly reward rate**: if about 25% of coins are staked, it's roughly **11–12%** (that's what the local test network shows). It goes **down** as more people stake. It's an estimate, not a promise.
-- Claim rewards with the wallet's **Earn → Claim** button, or `esichaind tx distribution withdraw-rewards <valoper> --from <key> --commission`.
-- Unstaking takes **21 days** on the planned public network (10 minutes on the local test network).
-
-## 5. Safety basics
-1. **Never share your 24 words**, and never type them into a website, chat or "support" form. Nobody from ESI will ever ask for them.
-2. Keep a **backup of `~/.esichain/config/priv_validator_key.json`** offline. **Never run two copies of the same validator** at the same time: double-signing gets the validator **slashed 5% and banned permanently** (tombstoned).
-3. **Downtime**: missing too many blocks gets a validator **jailed** (test network: 10 minutes) with a small slash. Unjail with `esichaind tx slashing unjail --from validator`.
-4. Only download `esichaind` and the genesis file from the official links, and **check the SHA-256**.
-5. Keep the machine updated, use a firewall (only 26656 open to the internet; keep RPC 26657 and the status page on localhost), and use SSH keys, not passwords.
-6. Test coins have no monetary value, and nobody is promised any amount of coins or money.

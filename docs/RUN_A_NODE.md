@@ -26,7 +26,7 @@ node/home-node/install.sh
 Use a Pi with at least 2 GB RAM and a good power supply, and prefer an SSD or USB drive over an SD card for chain data.
 
 ## Android phone
-The **ESI Node** app (`mobile/`) runs a pruned, state-synced full node. By default it runs only while the phone is charging on Wi-Fi. The "Keep phone awake" switch holds a wake lock so Android does not put the node to sleep; if the phone sleeps anyway, the node pauses and catches up later, and coins and stake stay safe. Validator mode is off by default because a sleeping phone could be jailed or slashed. See [mobile/README.md](../mobile/README.md).
+The **ESI Node** Android prototype (`mobile/`) is archived on branch `phase2-archive` for Phase 2 (planned to return as a phone light node).
 
 ## Free cloud server
 A small virtual machine is enough (1 GB RAM minimum, 2 GB comfortable, 20 GB disk with pruning). Arm VMs such as Oracle Cloud's Always Free Ampere instances work well with the arm64 binary. Install as on a home PC, and keep RPC (26657) and the status page (8800) closed to the internet.

@@ -1,5 +1,5 @@
 {
-  "_note": "ESI token plan: 1.5B ESI hard cap. 1.2B exist at genesis; the staking 20% (300M ESI) is emitted as block rewards (see chain/app/esi_emission.go). Only the allocation percentages are fixed here. Bucket owners and their addresses are decided before any public network.",
+  "_note": "ESI token plan: 1.5B ESI hard cap. 1.2B exist at genesis; the staking 20% (300M ESI) is emitted as block rewards (see chain/app/esi_emission.go). Full Step 7 genesis rebuild to match the 18 Dec 2026 Master Brief tokenomics follows Steps 1-4.",
   "hard_cap_esi": 1500000000,
   "allocation_pct": {
     "staking": 20,
@@ -16,18 +16,11 @@
     "val1": 1100000,
     "val2": 1100000,
     "faucet": 10000000,
-    "qr-rewards": 1700000,
-    "community": 360000000,
+    "community": 361700000,
     "early-supporters": 150000000,
     "treasury": 225000000,
     "team": 300000000,
     "liquidity": 105000000,
     "advisors": 45000000
-  },
-  "test_only_extra": {
-    "key": "faucet",
-    "denom": "ustable",
-    "amount": "1000000000000",
-    "why": "fake stablecoin (tUSDC) for the QR demo; not ESI, not real USDC"
   }
 }

@@ -25,7 +25,7 @@ for i in $(seq 0 $((N-1))); do
   "$BIN" init "node$i" --chain-id "$CHAIN_ID" --default-denom uesi --home "$DATA/node$i" >/dev/null 2>&1
 done
 H0="$DATA/node0"
-for name in val0 val1 val2 faucet qr-rewards community early-supporters treasury team liquidity advisors; do
+for name in val0 val1 val2 faucet community early-supporters treasury team liquidity advisors; do
   if [ "${ESI_SAVE_MNEMONICS:-0}" = 1 ]; then k add "$name" --output json > "$DATA/mnemonics/$name.json" 2>&1
   else k add "$name" >/dev/null 2>&1; fi
 done
@@ -41,8 +41,6 @@ assert total == 1_200_000_000, total
 book = {}
 for key, esi in rows:
     coins = str(esi * 1000000) + "uesi"
-    if key == a["test_only_extra"]["key"]:
-        coins = a["test_only_extra"]["amount"] + a["test_only_extra"]["denom"] + "," + coins
     book[key] = addr(key)
     subprocess.check_call([bin_, "genesis", "add-genesis-account", book[key], coins, "--home", h0, "--keyring-backend", "test"], stdout=subprocess.DEVNULL)
 json.dump(book, open(h0 + "/../addresses.json", "w"), indent=1)
@@ -66,9 +64,7 @@ s["gov"]["params"]["voting_period"] = "300s"
 s["gov"]["params"]["expedited_voting_period"] = "120s"
 s["bank"]["denom_metadata"] = [
  {"description": "ESI Chain native coin", "base": "uesi", "display": "esi", "name": "ESI", "symbol": "ESI",
-  "denom_units": [{"denom": "uesi", "exponent": 0}, {"denom": "esi", "exponent": 6}]},
- {"description": "TEST-ONLY fake stablecoin standing in for USDC.inj via IBC", "base": "ustable", "display": "tusdc", "name": "Test USDC", "symbol": "tUSDC",
-  "denom_units": [{"denom": "ustable", "exponent": 0}, {"denom": "tusdc", "exponent": 6}]}]
+  "denom_units": [{"denom": "uesi", "exponent": 0}, {"denom": "esi", "exponent": 6}]}]
 json.dump(g, open(p, "w"), indent=1)
 PY
 
