@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Verify an initialized ESI Chain genesis.json and test keyring against the 18 Dec 2026 Master Brief."""
+import argparse
+import datetime
+import json
+import os
+import subprocess
+import sys
+
+EXPECTED_GENESIS_UESI = 1_200_000_000_000_000
+EXPECTED_VESTED = {
+    "ecosystem-development": 300_000_000_000_000,
+    "treasury-placeholder": 240_000_000_000_000,
+    "investor-reserve": 150_000_000_000_000,
+    "founder": 120_000_000_000_000,
+}
+EXPECTED_BUCKETS_ESI = {
+    "ecosystem_development": 300_000_000,
+    "treasury": 240_000_000,
+    "community": 210_000_000,
+    "investor_reserve": 150_000_000,
+    "founder_grant": 120_000_000,
+    "validator_delegation": 120_000_000,
+    "liquidity_reserve": 60_000_000,
+}
+EXPECTED_MULTISIG = {
+    "ecosystem-development": (3, 5),
+    "community": (3, 5),
+    "bounty-pool": (2, 3),
+    "investor-reserve": (3, 5),
+    "validator-delegation": (3, 5),
+    "liquidity-reserve": (3, 5),
+}
+EXPECTED_GOV = {
+    "quorum": "0.334000000000000000",
+    "threshold": "0.500000000000000000",
+    "veto_threshold": "0.334000000000000000",
+    "voting_period": "604800s",
+    "expedited_voting_period": "86400s",
+    "min_deposit": [{"denom": "uesi", "amount": "10000000000"}],
+    "expedited_min_deposit": [{"denom": "uesi", "amount": "50000000000"}],
+}
+CLIFF_SECONDS = 31536000
+PERIOD_SECONDS = 2628000
+UNLOCK_MONTHS = 36
+
+
+def fail(msg):
+    print(f"FAIL: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("data_dir", help="Testnet data directory (contains genesis.json, addresses.json, keyring-home)")
+    ap.add_argument("--bin", dest="binary", default="", help="Path to esichaind binary (for multisig keyring check)")
+    args = ap.parse_args()
+
+    gen_path = os.path.join(args.data_dir, "genesis.json")
+    addr_path = os.path.join(args.data_dir, "addresses.json")
+    kr_path = os.path.join(args.data_dir, "keyring-home")
+
+    g = json.load(open(gen_path))
+    book = json.load(open(addr_path))
+
+    # 1. Check total bank supply == 1.2B ESI (1,200,000,000,000,000 uesi)
+    supply = g["app_state"]["bank"]["supply"]
+    if supply != [{"denom": "uesi", "amount": str(EXPECTED_GENESIS_UESI)}]:
+        fail(f"bank.supply mismatch: {supply}")
+
+    balances = {
+        b["address"]: sum(int(c["amount"]) for c in b["coins"] if c["denom"] == "uesi")
+        for b in g["app_state"]["bank"]["balances"]
+    }
+    total_bal = sum(balances.values())
+    if total_bal != EXPECTED_GENESIS_UESI:
+        fail(f"sum(bank.balances)={total_bal} != {EXPECTED_GENESIS_UESI}")
+
+    # 2. Check bucket totals and every named account balance
+    bucket_totals = {}
+    for name, info in book.items():
+        addr = info["address"]
+        expected_uesi = int(info["uesi"])
+        actual_uesi = balances.get(addr, 0)
+        if actual_uesi != expected_uesi:
+            fail(f"balance mismatch for {name} ({addr}): actual={actual_uesi}, expected={expected_uesi}")
+        bucket_totals[info["bucket"]] = bucket_totals.get(info["bucket"], 0) + int(info["esi"])
+
+    if bucket_totals != EXPECTED_BUCKETS_ESI:
+        fail(f"bucket totals mismatch: actual={bucket_totals}, expected={EXPECTED_BUCKETS_ESI}")
+
+    # 3. Check PeriodicVestingAccounts
+    gen_time_str = g["genesis_time"]
+    if gen_time_str.endswith("Z"):
+        gen_dt = datetime.datetime.fromisoformat(gen_time_str[:-1] + "+00:00")
+    else:
+        gen_dt = datetime.datetime.fromisoformat(gen_time_str)
+    genesis_unix = int(gen_dt.timestamp())
+    expected_start = genesis_unix + CLIFF_SECONDS
+    expected_end = expected_start + UNLOCK_MONTHS * PERIOD_SECONDS
+
+    accounts_by_addr = {}
+    for acc in g["app_state"]["auth"]["accounts"]:
+        if acc.get("@type") == "/cosmos.vesting.v1beta1.PeriodicVestingAccount":
+            a = acc["base_vesting_account"]["base_account"]["address"]
+        else:
+            a = acc.get("address")
+        if a:
+            accounts_by_addr[a] = acc
+
+    for name, expected_uesi in EXPECTED_VESTED.items():
+        addr = book[name]["address"]
+        acc = accounts_by_addr.get(addr)
+        if not acc:
+            fail(f"missing auth account for {name} ({addr})")
+        if acc.get("@type") != "/cosmos.vesting.v1beta1.PeriodicVestingAccount":
+            fail(f"{name} is not PeriodicVestingAccount: {acc.get('@type')}")
+        bva = acc["base_vesting_account"]
+        if bva["original_vesting"] != [{"denom": "uesi", "amount": str(expected_uesi)}]:
+            fail(f"{name} original_vesting mismatch: {bva['original_vesting']}")
+        if int(acc["start_time"]) != expected_start:
+            fail(f"{name} start_time mismatch: {acc['start_time']} != {expected_start}")
+        if int(bva["end_time"]) != expected_end:
+            fail(f"{name} end_time mismatch: {bva['end_time']} != {expected_end}")
+        periods = acc["vesting_periods"]
+        if len(periods) != UNLOCK_MONTHS:
+            fail(f"{name} period count {len(periods)} != {UNLOCK_MONTHS}")
+        psum = 0
+        for idx, p in enumerate(periods):
+            if int(p["length"]) != PERIOD_SECONDS:
+                fail(f"{name} period[{idx}].length={p['length']} != {PERIOD_SECONDS}")
+            if len(p["amount"]) != 1 or p["amount"][0]["denom"] != "uesi":
+                fail(f"{name} period[{idx}].amount invalid: {p['amount']}")
+            amt = int(p["amount"][0]["amount"])
+            if amt <= 0:
+                fail(f"{name} period[{idx}].amount not positive: {amt}")
+            psum += amt
+        if psum != expected_uesi:
+            fail(f"{name} sum(periods)={psum} != {expected_uesi}")
+
+    # 4. Check governance params
+    gov_params = g["app_state"]["gov"]["params"]
+    for k, expected_v in EXPECTED_GOV.items():
+        if gov_params.get(k) != expected_v:
+            fail(f"gov.params.{k} mismatch: actual={gov_params.get(k)}, expected={expected_v}")
+
+    # 5. Check multisig keyring thresholds if binary provided
+    if args.binary and os.path.isdir(kr_path):
+        for name, (exp_thresh, exp_n) in EXPECTED_MULTISIG.items():
+            out = subprocess.check_output(
+                [args.binary, "keys", "show", name, "--keyring-backend", "test", "--home", kr_path, "--output", "json"],
+                stderr=subprocess.DEVNULL,
+            ).decode()
+            info = json.loads(out)
+            if info.get("type") != "multi":
+                fail(f"key {name} type is {info.get('type')}, expected multi")
+            pk = json.loads(info["pubkey"]) if isinstance(info["pubkey"], str) else info["pubkey"]
+            if int(pk.get("threshold", 0)) != exp_thresh or len(pk.get("public_keys", [])) != exp_n:
+                fail(f"key {name} multisig mismatch: threshold={pk.get('threshold')}, keys={len(pk.get('public_keys', []))}")
+
+    print("PASS: genesis supply = 1,200,000,000 ESI (1,200,000,000,000,000 uesi), 0 unassigned")
+    print(f"PASS: 7 buckets exact match; {len(EXPECTED_VESTED)} PeriodicVestingAccounts verified (12m cliff + 36m monthly)")
+    print(f"PASS: governance params verified (voting_period=604800s, min_deposit=10,000 ESI, expedited=50,000 ESI)")
+    if args.binary and os.path.isdir(kr_path):
+        print(f"PASS: {len(EXPECTED_MULTISIG)} multisig keys verified (five 3-of-5 pools + one 2-of-3 bounty sub-wallet)")
+
+
+if __name__ == "__main__":
+    main()
