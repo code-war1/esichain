@@ -274,7 +274,7 @@ JSON
   out=$("$bin" tx gov submit-proposal "$TMPDIR/l6-bad-prop.json"     --from val0 --keyring-backend test --home "$KR"     --chain-id "$CHAIN_ID" --node "$RPC_URL"     --gas 300000 --fees 2000uesi -y --output json 2>&1 || true)
   assert_tx_rejected "$label L6" "sdk" 4 "expedited governance proposals may only contain MsgSoftwareUpgrade or MsgCancelUpgrade" "$out"
 
-  # L8: verify ratelimiting module returns valid JSON rate_limits state & IBC allowed_clients includes 07-tendermint
+  # L8: verify ratelimiting module returns valid JSON rate_limits state & IBC allowed_clients is strictly ['07-tendermint']
   RL_JSON=$("$bin" query ratelimiting list-rate-limits --node "$RPC_URL" --output json)
   python3 - "$RL_JSON" <<'PY'
 import json, sys
@@ -286,7 +286,7 @@ PY
 import json, sys
 d = json.loads(sys.argv[1])
 allowed = d.get("params", d).get("allowed_clients", [])
-assert isinstance(allowed, list) and len(allowed) > 0 and ("07-tendermint" in allowed or "*" in allowed), f"unexpected allowed_clients: {allowed}"
+assert allowed == ["07-tendermint"], f"expected allowed_clients == ['07-tendermint'], got: {allowed}"
 PY
   echo "$label L1, L2, L6, and L8 live checks verified"
 }

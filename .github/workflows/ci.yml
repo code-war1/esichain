@@ -81,7 +81,7 @@ jobs:
         run: shellcheck -S error node/stage2/*.sh scripts/*.sh
       - name: Python syntax check (standalone & embedded heredocs)
         run: |
-          python3 -m py_compile node/scripts/set-config.py node/home-node/status.py node/testnet/verify-genesis.py node/stage2/configure-node.py node/stage2/verify-node-config.py scripts/check-govulncheck.py scripts/check-embedded-python.py
+          python3 -m py_compile node/scripts/set-config.py node/home-node/status.py node/testnet/verify-genesis.py node/stage2/configure-node.py node/stage2/verify-node-config.py node/stage2/set-mempool-limits.py scripts/check-govulncheck.py scripts/check-embedded-python.py
           python3 scripts/check-embedded-python.py
 
   apps:

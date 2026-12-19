@@ -207,6 +207,11 @@ def main():
     if esistate.get("on_chain_five_pct_cap_enabled") is not False:
         fail(f"esistate.on_chain_five_pct_cap_enabled must be False until >=20 validators are active (got {esistate.get('on_chain_five_pct_cap_enabled')})")
 
+    # 4c. Check IBC client allowed_clients is strictly ["07-tendermint"] (L8)
+    ibc_allowed = g["app_state"].get("ibc", {}).get("client_genesis", {}).get("params", {}).get("allowed_clients")
+    if ibc_allowed != ["07-tendermint"]:
+        fail(f"ibc.client_genesis.params.allowed_clients must be ['07-tendermint'], got: {ibc_allowed}")
+
     # 5. Check multisig keyring thresholds if binary provided
     if args.binary and os.path.isdir(kr_path):
         for name, (exp_thresh, exp_n) in EXPECTED_MULTISIG.items():
