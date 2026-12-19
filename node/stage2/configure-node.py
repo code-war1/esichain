@@ -1,35 +1,34 @@
 #!/usr/bin/env python3
-"""TOML-aware Stage 2 node configurator for validator and sentry homes (L21).
+"""TOML-parser-based Stage 2 node configurator for validator and sentry homes (L21 / F-03).
 
-Replaces fragile inline heredoc regexes with a standalone, py_compile-checked
-section-aware TOML updater that validates the written TOML via stdlib tomllib.
+Uses tomlkit (comment-preserving TOML parser/writer) and verifies the output with
+Python stdlib tomllib. No regexes are used to edit TOML files.
 """
 import argparse
-import re
 import sys
 import tomllib
 from pathlib import Path
 
+import tomlkit
 
-def set_toml_values(path: Path, updates: list[tuple[str | None, str, str]]) -> None:
-    lines = path.read_text(encoding="utf-8").splitlines()
-    for section, key, value in updates:
-        cur = None
-        replaced = False
-        pattern = re.compile(rf'^(\s*){re.escape(key)}\s*=\s*.*$')
-        for idx, line in enumerate(lines):
-            stripped = line.strip()
-            if stripped.startswith("[") and stripped.endswith("]") and not stripped.startswith("[["):
-                cur = stripped[1:-1].strip()
-                continue
-            if cur == section and pattern.match(line):
-                lines[idx] = f"{key} = {value}"
-                replaced = True
-                break
-        if not replaced:
-            raise RuntimeError(f"Key {key!r} in section {section!r} not found in {path}")
-    rendered = "\n".join(lines) + "\n"
-    # Verify the resulting file parses cleanly as valid TOML before writing
+
+def update_toml(path: Path, updates: dict) -> None:
+    doc = tomlkit.parse(path.read_text(encoding="utf-8"))
+    for key, val in updates.items():
+        if isinstance(val, dict):
+            if key not in doc:
+                raise RuntimeError(f"Section [{key}] not found in {path}")
+            section = doc[key]
+            for subkey, subval in val.items():
+                if subkey not in section:
+                    raise RuntimeError(f"Key {subkey!r} not found in [{key}] of {path}")
+                section[subkey] = subval
+        else:
+            if key not in doc:
+                raise RuntimeError(f"Top-level key {key!r} not found in {path}")
+            doc[key] = val
+    rendered = tomlkit.dumps(doc)
+    # Double-check rendered TOML parses cleanly via stdlib tomllib before writing
     tomllib.loads(rendered)
     path.write_text(rendered, encoding="utf-8")
 
@@ -55,45 +54,49 @@ def main() -> int:
         if not args.sentry_peer or not args.sentry_id:
             print("ERROR: --sentry-peer and --sentry-id are required for validator role", file=sys.stderr)
             return 1
-        set_toml_values(
+        update_toml(
             cfg_path,
-            [
-                (None, "priv_validator_laddr", f'"tcp://127.0.0.1:{args.kms_port}"'),
-                ("rpc", "laddr", f'"{args.rpc_laddr}"'),
-                ("p2p", "pex", "false"),
-                ("p2p", "persistent_peers", f'"{args.sentry_peer}"'),
-                ("p2p", "unconditional_peer_ids", f'"{args.sentry_id}"'),
-                ("p2p", "seeds", '""'),
-                ("p2p", "addr_book_strict", "false"),
-                ("instrumentation", "prometheus", "true"),
-            ],
+            {
+                "priv_validator_laddr": f"tcp://127.0.0.1:{args.kms_port}",
+                "rpc": {"laddr": args.rpc_laddr},
+                "p2p": {
+                    "pex": False,
+                    "persistent_peers": args.sentry_peer,
+                    "unconditional_peer_ids": args.sentry_id,
+                    "seeds": "",
+                    "addr_book_strict": False,
+                },
+                "instrumentation": {"prometheus": True},
+            },
         )
-        set_toml_values(
+        update_toml(
             app_path,
-            [
-                (None, "minimum-gas-prices", f'"{args.min_gas_prices}"'),
-                ("api", "enable", "false"),
-            ],
+            {
+                "minimum-gas-prices": args.min_gas_prices,
+                "api": {"enable": False},
+            },
         )
     else:
-        set_toml_values(
+        update_toml(
             cfg_path,
-            [
-                (None, "priv_validator_laddr", '""'),
-                ("rpc", "laddr", f'"{args.rpc_laddr}"'),
-                ("p2p", "pex", "true"),
-                ("p2p", "addr_book_strict", "false"),
-                ("p2p", "private_peer_ids", f'"{args.validator_id}"'),
-                ("p2p", "unconditional_peer_ids", f'"{args.validator_id}"'),
-                ("p2p", "persistent_peers", f'"{args.persistent_peers}"'),
-                ("instrumentation", "prometheus", "true"),
-            ],
+            {
+                "priv_validator_laddr": "",
+                "rpc": {"laddr": args.rpc_laddr},
+                "p2p": {
+                    "pex": True,
+                    "addr_book_strict": False,
+                    "private_peer_ids": args.validator_id,
+                    "unconditional_peer_ids": args.validator_id,
+                    "persistent_peers": args.persistent_peers,
+                },
+                "instrumentation": {"prometheus": True},
+            },
         )
-        set_toml_values(
+        update_toml(
             app_path,
-            [
-                (None, "minimum-gas-prices", f'"{args.min_gas_prices}"'),
-            ],
+            {
+                "minimum-gas-prices": args.min_gas_prices,
+            },
         )
     return 0
 

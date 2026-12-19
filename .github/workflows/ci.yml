@@ -44,7 +44,9 @@ jobs:
       - name: Vulnerability scan (govulncheck with reviewed allowlist)
         run: python3 scripts/check-govulncheck.py
       - name: Verify Stage 2 validator & sentry config hardening (L21)
-        run: ./scripts/test-stage2-setup-config.sh
+        run: |
+          python3 -m pip install --quiet tomlkit==0.13.2
+          ./scripts/test-stage2-setup-config.sh
       - name: Cross-compile arm64 (Raspberry Pi)
         run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o build/esichaind-linux-arm64 ./chain/cmd/esichaind
 
@@ -58,8 +60,12 @@ jobs:
           for f in node/testnet/*.sh node/home-node/*.sh node/stage2/*.sh scripts/*.sh; do
             bash -n "$f"
           done
-      - name: Python syntax check
-        run: python3 -m py_compile node/scripts/set-config.py node/home-node/status.py node/testnet/verify-genesis.py node/stage2/configure-node.py node/stage2/verify-node-config.py scripts/check-govulncheck.py
+      - name: Shellcheck (Stage 2 & CI scripts)
+        run: shellcheck -S error node/stage2/*.sh scripts/*.sh
+      - name: Python syntax check (standalone & embedded heredocs)
+        run: |
+          python3 -m py_compile node/scripts/set-config.py node/home-node/status.py node/testnet/verify-genesis.py node/stage2/configure-node.py node/stage2/verify-node-config.py scripts/check-govulncheck.py scripts/check-embedded-python.py
+          python3 scripts/check-embedded-python.py
 
   apps:
     name: Check the Node apps

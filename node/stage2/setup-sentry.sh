@@ -41,7 +41,7 @@ if [ "$CONFIG_ONLY" -eq 0 ]; then
   if command -v apt-get >/dev/null 2>&1; then
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
-    apt-get install -y -qq ufw fail2ban unattended-upgrades chrony curl python3 >/dev/null
+    apt-get install -y -qq ufw fail2ban unattended-upgrades chrony curl python3 python3-tomlkit >/dev/null
     systemctl enable --now chrony fail2ban unattended-upgrades >/dev/null 2>&1 || true
     cat > /etc/apt/apt.conf.d/20auto-upgrades <<'AUTO'
 APT::Periodic::Update-Package-Lists "1";
