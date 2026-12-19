@@ -73,7 +73,7 @@ jobs:
           node --test apps/faucet/faucet.test.mjs
 
   upgrade-v055:
-    name: Automated v0.53 -> v0.55 live x/upgrade test (L18)
+    name: Automated live x/upgrade tests (L18 & L20)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -85,5 +85,7 @@ jobs:
           cache-dependency-path: go.sum
       - name: Build v0.55 binary
         run: go build -o build/esichaind ./chain/cmd/esichaind
-      - name: Run live v0.53 -> v0.55 upgrade test
+      - name: Run live v0.53 -> v0.55 upgrade test (L18)
         run: ./scripts/test-upgrade-v055.sh
+      - name: Run live v0.55.1-rehearsal upgrade test (L20)
+        run: ./scripts/test-upgrade-v0551-rehearsal.sh

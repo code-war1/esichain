@@ -32,6 +32,8 @@ func (app *App) registerUpgradeHandlers() {
 		},
 	)
 
+	app.registerV0551RehearsalUpgradeHandler()
+
 	upgradeInfo, err := app.UpgradeKeeper.ReadUpgradeInfoFromDisk()
 	if err != nil {
 		panic(fmt.Errorf("failed to read upgrade info from disk: %w", err))
