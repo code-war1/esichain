@@ -103,3 +103,9 @@ This rule applies to every external IBC connection (Stage 2/3 test relayers, Osm
    ```
    Confirm `max_percent_send`, `max_percent_recv`, and `duration_hours: 24` are present and non-zero.
 4. **Only after Step 3 is confirmed** may relayers be enabled for ICS-20 transfers on that channel. Any transfer exceeding the configured daily inflow or outflow cap is automatically refused on-chain (`ErrQuotaExceeded`, verified by `TestL19_IBCRateLimitRefusesTransferAboveConfiguredLimit`).
+
+## 6. Mandatory Key & Upgrade-Binary Rules (L9, L11, L24)
+
+1. Cosmovisor MUST run with `DAEMON_ALLOW_DOWNLOAD_BINARIES=false` on every Stage 2 node. Operators always verify and install upgrade binaries by exact commit and SHA-256 checksum from the published release manifest (L24); automatic downloads are forbidden.
+2. Operators must NEVER run `esichaind keys import` on any file they did not create themselves. GO-2026-5932 (`golang.org/x/crypto/openpgp`) is reachable through the keyring armor encode/decode used by `keys export` / `keys import`; it is allowlisted only temporarily (see `security/govulncheck-allowlist.json`; expiry and re-review dates are enforced in CI).
+3. Real founder and validator keys stay on hardware (L9): validator consensus keys only in the remote signer, founder and multisig signer keys on hardware wallets.
