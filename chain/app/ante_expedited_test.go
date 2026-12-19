@@ -3,6 +3,7 @@ package app
 import (
 	"testing"
 
+	upgradetypes "cosmossdk.io/x/upgrade/types"
 	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
@@ -11,13 +12,17 @@ import (
 )
 
 func TestExpeditedGovRestrictionDecorator(t *testing.T) {
+	cdc := newTestAnteCodec(t)
 	env := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
-	dec := NewExpeditedGovRestrictionDecorator()
+	require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{
+		TotalEverMinted: testESI(1_200_000_000).String(),
+	}))
+	dec := NewExpeditedGovRestrictionDecorator(env.stateKeeper, cdc)
 
-	upgradeAny := &codectypes.Any{TypeUrl: msgSoftwareUpgradeTypeURL}
-	cancelAny := &codectypes.Any{TypeUrl: msgCancelUpgradeTypeURL}
-	bankSendAny := &codectypes.Any{TypeUrl: "/cosmos.bank.v1beta1.MsgSend"}
-	govParamsAny := &codectypes.Any{TypeUrl: "/cosmos.gov.v1.MsgUpdateParams"}
+	upgradeAny := mustPackAny(t, &upgradetypes.MsgSoftwareUpgrade{Plan: upgradetypes.Plan{Name: "v0.55", Height: 100}})
+	cancelAny := mustPackAny(t, &upgradetypes.MsgCancelUpgrade{})
+	bankSendAny := mustPackAny(t, &banktypes.MsgSend{})
+	govParamsAny := mustPackAny(t, &govv1.MsgUpdateParams{})
 
 	t.Run("single_upgrade_expedited_allowed", func(t *testing.T) {
 		msg := &govv1.MsgSubmitProposal{Expedited: true, Messages: []*codectypes.Any{upgradeAny}}
@@ -62,7 +67,23 @@ func TestExpeditedGovRestrictionDecorator(t *testing.T) {
 		msg := &govv1.MsgSubmitProposal{Expedited: true, Messages: []*codectypes.Any{upgradeAny, nil}}
 		_, err := dec.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{msg}}, false, noopAnteNext)
 		require.Error(t, err)
-		require.ErrorContains(t, err, "<nil>")
+	})
+
+	t.Run("nested_invalid_expedited_proposal_inside_wrapper_rejected_L17", func(t *testing.T) {
+		invalidProp := &govv1.MsgSubmitProposal{Expedited: true, Messages: []*codectypes.Any{bankSendAny}}
+		outer := &syntheticHasMsgs{inner: []sdk.Msg{invalidProp}}
+		_, err := dec.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{outer}}, false, noopAnteNext)
+		require.Error(t, err)
+		require.ErrorContains(t, err, "/cosmos.bank.v1beta1.MsgSend")
+
+		// Also nested inside a non-expedited outer gov proposal
+		outerProp := &govv1.MsgSubmitProposal{
+			Expedited: false,
+			Messages:  []*codectypes.Any{mustPackAny(t, invalidProp)},
+		}
+		_, err = dec.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{outerProp}}, false, noopAnteNext)
+		require.Error(t, err)
+		require.ErrorContains(t, err, "/cosmos.bank.v1beta1.MsgSend")
 	})
 
 	t.Run("non_expedited_mixed_proposal_allowed", func(t *testing.T) {
@@ -81,5 +102,25 @@ func TestExpeditedGovRestrictionDecorator(t *testing.T) {
 		}}, false, noopAnteNext)
 		require.Error(t, err)
 		require.ErrorContains(t, err, "/cosmos.bank.v1beta1.MsgSend")
+	})
+
+	t.Run("fail_closed_nil_keeper_nil_codec_uninit_state_L17", func(t *testing.T) {
+		nilDec := NewExpeditedGovRestrictionDecorator(nil, cdc)
+		_, err := nilDec.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{&banktypes.MsgSend{}}}, false, noopAnteNext)
+		require.Error(t, err)
+		require.ErrorContains(t, err, "ESIStateKeeper is nil")
+
+		nilCdc := NewExpeditedGovRestrictionDecorator(env.stateKeeper, nil)
+		_, err = nilCdc.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{&banktypes.MsgSend{}}}, false, noopAnteNext)
+		require.Error(t, err)
+		require.ErrorContains(t, err, "codec is nil")
+
+		freshEnv := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
+		uninitDec := NewExpeditedGovRestrictionDecorator(freshEnv.stateKeeper, cdc)
+		_, err = uninitDec.AnteHandle(freshEnv.ctx, mockTx{msgs: []sdk.Msg{&banktypes.MsgSend{}}}, false, noopAnteNext)
+		require.Error(t, err)
+		require.ErrorContains(t, err, "esistate is not initialized")
+
+		require.False(t, isAllowedExpeditedConcreteMsg(&banktypes.MsgSend{}))
 	})
 }

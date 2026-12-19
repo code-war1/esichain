@@ -183,6 +183,20 @@ func (k *ESIStateKeeper) IsVestingRestrictedAddress(ctx context.Context, addr st
 	return k.VestingRestrictedAddrs.Has(ctx, addr)
 }
 
+// HasVestingRestrictedAddresses reports whether at least one vesting-restricted
+// pool address is configured in esistate (used for fail-closed L17 checks).
+func (k *ESIStateKeeper) HasVestingRestrictedAddresses(ctx context.Context) (bool, error) {
+	found := false
+	err := k.VestingRestrictedAddrs.Walk(ctx, nil, func(_ string) (bool, error) {
+		found = true
+		return true, nil
+	})
+	if err != nil {
+		return false, err
+	}
+	return found, nil
+}
+
 // InitGenesis validates and imports esistate genesis into the typed KVStore.
 func (k *ESIStateKeeper) InitGenesis(ctx sdk.Context, gen ESIStateGenesis) error {
 	if err := gen.Validate(); err != nil {

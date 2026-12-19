@@ -3,6 +3,7 @@ package app
 import (
 	"testing"
 
+	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	govv1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
@@ -12,6 +13,7 @@ import (
 )
 
 func TestValidatorPoolNoVoteDecorator(t *testing.T) {
+	cdc := newTestAnteCodec(t)
 	valDelAcc, _ := makeTestAddr(0x55)
 	otherAcc, otherVal := makeTestAddr(0x66)
 
@@ -28,7 +30,7 @@ func TestValidatorPoolNoVoteDecorator(t *testing.T) {
 	require.Equal(t, valDelAcc, exported.ValidatorDelegationAddress)
 	require.False(t, exported.OnChainFivePctCapEnabled)
 
-	dec := NewValidatorPoolNoVoteDecorator(env.stateKeeper)
+	dec := NewValidatorPoolNoVoteDecorator(env.stateKeeper, cdc)
 
 	blockedCases := []struct {
 		name string
@@ -47,6 +49,28 @@ func TestValidatorPoolNoVoteDecorator(t *testing.T) {
 			require.ErrorContains(t, err, "permanently prohibited")
 		})
 	}
+
+	t.Run("nested_vote_inside_wrapper_rejected_L17", func(t *testing.T) {
+		wrapped := &govv1.MsgSubmitProposal{
+			Messages: []*codectypes.Any{
+				mustPackAny(t, &govv1.MsgVote{ProposalId: 1, Voter: valDelAcc}),
+			},
+		}
+		_, err := dec.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{wrapped}}, false, noopAnteNext)
+		require.Error(t, err)
+		require.ErrorContains(t, err, "permanently prohibited")
+
+		hasMsgsWrap := &syntheticHasMsgs{inner: []sdk.Msg{&govv1.MsgVoteWeighted{ProposalId: 2, Voter: valDelAcc}}}
+		_, err = dec.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{hasMsgsWrap}}, false, noopAnteNext)
+		require.Error(t, err)
+		require.ErrorContains(t, err, "permanently prohibited")
+	})
+
+	t.Run("corrupt_wrapped_msg_fails_closed_L17", func(t *testing.T) {
+		badProp := &govv1.MsgSubmitProposal{Messages: []*codectypes.Any{nil}}
+		_, err := dec.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{badProp}}, false, noopAnteNext)
+		require.Error(t, err)
+	})
 
 	t.Run("delegation_and_redelegation_from_pool_allowed", func(t *testing.T) {
 		msgs := []sdk.Msg{
@@ -78,15 +102,22 @@ func TestValidatorPoolNoVoteDecorator(t *testing.T) {
 		require.ErrorContains(t, err, valDelAcc)
 	})
 
-	t.Run("edge_cases_nil_keeper_unset_addr_empty_voter", func(t *testing.T) {
-		nilDec := NewValidatorPoolNoVoteDecorator(nil)
-		_, err := nilDec.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{&govv1.MsgVote{Voter: valDelAcc}}}, false, noopAnteNext)
-		require.NoError(t, err)
+	t.Run("fail_closed_nil_keeper_nil_codec_unset_addr_L17", func(t *testing.T) {
+		nilDec := NewValidatorPoolNoVoteDecorator(nil, cdc)
+		_, err := nilDec.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{&banktypes.MsgSend{}}}, false, noopAnteNext)
+		require.Error(t, err)
+		require.ErrorContains(t, err, "ESIStateKeeper is nil")
+
+		nilCdcDec := NewValidatorPoolNoVoteDecorator(env.stateKeeper, nil)
+		_, err = nilCdcDec.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{&banktypes.MsgSend{}}}, false, noopAnteNext)
+		require.Error(t, err)
+		require.ErrorContains(t, err, "codec is nil")
 
 		freshEnv := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
-		unsetDec := NewValidatorPoolNoVoteDecorator(freshEnv.stateKeeper)
-		_, err = unsetDec.AnteHandle(freshEnv.ctx, mockTx{msgs: []sdk.Msg{&govv1.MsgVote{Voter: valDelAcc}}}, false, noopAnteNext)
-		require.NoError(t, err)
+		unsetDec := NewValidatorPoolNoVoteDecorator(freshEnv.stateKeeper, cdc)
+		_, err = unsetDec.AnteHandle(freshEnv.ctx, mockTx{msgs: []sdk.Msg{&banktypes.MsgSend{}}}, false, noopAnteNext)
+		require.Error(t, err)
+		require.ErrorContains(t, err, "validator_delegation_address is missing")
 
 		_, err = dec.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{&govv1.MsgVote{Voter: ""}}}, false, noopAnteNext)
 		require.NoError(t, err)

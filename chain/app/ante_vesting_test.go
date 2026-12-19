@@ -6,6 +6,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	govv1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
@@ -18,7 +19,7 @@ type mockTx struct {
 	msgs []sdk.Msg
 }
 
-func (m mockTx) GetMsgs() []sdk.Msg               { return m.msgs }
+func (m mockTx) GetMsgs() []sdk.Msg                 { return m.msgs }
 func (m mockTx) GetMsgsV2() ([]proto.Message, error) { return nil, nil }
 
 func noopAnteNext(ctx sdk.Context, _ sdk.Tx, _ bool) (sdk.Context, error) {
@@ -34,6 +35,7 @@ func makeTestAddr(seed byte) (string, string) {
 }
 
 func TestVestingPoolRestrictionDecorator_AllBlockedMessagesBeforeCliff(t *testing.T) {
+	cdc := newTestAnteCodec(t)
 	founderAcc, founderVal := makeTestAddr(0x11)
 	investorAcc, _ := makeTestAddr(0x22)
 	ecoAcc, _ := makeTestAddr(0x33)
@@ -58,7 +60,7 @@ func TestVestingPoolRestrictionDecorator_AllBlockedMessagesBeforeCliff(t *testin
 	require.Equal(t, cliffEnd.Unix(), exported.VestingCliffEndTime)
 	require.ElementsMatch(t, []string{founderAcc, investorAcc, ecoAcc, treasuryAcc}, exported.VestingRestrictedAddresses)
 
-	dec := NewVestingPoolRestrictionDecorator(env.stateKeeper)
+	dec := NewVestingPoolRestrictionDecorator(env.stateKeeper, cdc)
 
 	blockedCases := []struct {
 		name string
@@ -95,6 +97,33 @@ func TestVestingPoolRestrictionDecorator_AllBlockedMessagesBeforeCliff(t *testin
 		})
 	}
 
+	t.Run("nested_blocked_msg_inside_gov_proposal_rejected_L17", func(t *testing.T) {
+		ctx := env.ctx.WithBlockTime(beforeCliff)
+		nested := &govv1.MsgSubmitProposal{
+			Messages: []*codectypes.Any{
+				mustPackAny(t, &stakingtypes.MsgDelegate{DelegatorAddress: founderAcc, ValidatorAddress: normalVal}),
+			},
+		}
+		_, err := dec.AnteHandle(ctx, mockTx{msgs: []sdk.Msg{nested}}, false, noopAnteNext)
+		require.Error(t, err)
+		require.ErrorContains(t, err, "before cliff end")
+	})
+
+	t.Run("nested_blocked_msg_inside_has_msgs_wrapper_rejected_L17", func(t *testing.T) {
+		ctx := env.ctx.WithBlockTime(beforeCliff)
+		wrapper := &syntheticHasMsgs{inner: []sdk.Msg{&govv1.MsgVote{ProposalId: 1, Voter: treasuryAcc}}}
+		_, err := dec.AnteHandle(ctx, mockTx{msgs: []sdk.Msg{wrapper}}, false, noopAnteNext)
+		require.Error(t, err)
+		require.ErrorContains(t, err, "before cliff end")
+	})
+
+	t.Run("corrupt_wrapped_msg_fails_closed_L17", func(t *testing.T) {
+		ctx := env.ctx.WithBlockTime(beforeCliff)
+		badProp := &govv1.MsgSubmitProposal{Messages: []*codectypes.Any{nil}}
+		_, err := dec.AnteHandle(ctx, mockTx{msgs: []sdk.Msg{badProp}}, false, noopAnteNext)
+		require.Error(t, err)
+	})
+
 	t.Run("non_restricted_signer_allowed_before_cliff", func(t *testing.T) {
 		ctx := env.ctx.WithBlockTime(beforeCliff)
 		msgs := []sdk.Msg{
@@ -130,32 +159,55 @@ func TestVestingPoolRestrictionDecorator_AllBlockedMessagesBeforeCliff(t *testin
 	})
 }
 
-func TestVestingPoolRestrictionDecorator_EdgeCases(t *testing.T) {
+func TestVestingPoolRestrictionDecorator_FailClosedAndEdgeCases(t *testing.T) {
+	cdc := newTestAnteCodec(t)
 	founderAcc, _ := makeTestAddr(0x11)
+	cliffEnd := time.Date(2027, 12, 19, 0, 0, 0, 0, time.UTC)
 
-	t.Run("nil_keeper_passes", func(t *testing.T) {
+	t.Run("nil_keeper_fails_closed_L17", func(t *testing.T) {
 		env := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
-		dec := NewVestingPoolRestrictionDecorator(nil)
-		_, err := dec.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{&govv1.MsgVote{Voter: founderAcc}}}, false, noopAnteNext)
-		require.NoError(t, err)
+		dec := NewVestingPoolRestrictionDecorator(nil, cdc)
+		_, err := dec.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{&banktypes.MsgSend{}}}, false, noopAnteNext)
+		require.Error(t, err)
+		require.ErrorContains(t, err, "ESIStateKeeper is nil")
 	})
 
-	t.Run("unset_cliff_passes", func(t *testing.T) {
+	t.Run("nil_codec_fails_closed_L17", func(t *testing.T) {
 		env := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
-		dec := NewVestingPoolRestrictionDecorator(env.stateKeeper)
-		_, err := dec.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{&govv1.MsgVote{Voter: founderAcc}}}, false, noopAnteNext)
-		require.NoError(t, err)
+		dec := NewVestingPoolRestrictionDecorator(env.stateKeeper, nil)
+		_, err := dec.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{&banktypes.MsgSend{}}}, false, noopAnteNext)
+		require.Error(t, err)
+		require.ErrorContains(t, err, "codec is nil")
+	})
+
+	t.Run("unset_cliff_fails_closed_L17", func(t *testing.T) {
+		env := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
+		dec := NewVestingPoolRestrictionDecorator(env.stateKeeper, cdc)
+		_, err := dec.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{&banktypes.MsgSend{}}}, false, noopAnteNext)
+		require.Error(t, err)
+		require.ErrorContains(t, err, "vesting_cliff_end_time is missing")
+	})
+
+	t.Run("empty_restricted_addresses_fails_closed_L17", func(t *testing.T) {
+		env := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
+		require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{
+			TotalEverMinted:     testESI(1_200_000_000).String(),
+			VestingCliffEndTime: cliffEnd.Unix(),
+		}))
+		dec := NewVestingPoolRestrictionDecorator(env.stateKeeper, cdc)
+		_, err := dec.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{&banktypes.MsgSend{}}}, false, noopAnteNext)
+		require.Error(t, err)
+		require.ErrorContains(t, err, "vesting_restricted_addresses is empty")
 	})
 
 	t.Run("empty_signer_and_invalid_valoper_does_not_panic", func(t *testing.T) {
-		cliffEnd := time.Date(2027, 12, 19, 0, 0, 0, 0, time.UTC)
 		env := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
 		require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{
 			TotalEverMinted:            testESI(1_200_000_000).String(),
 			VestingCliffEndTime:        cliffEnd.Unix(),
 			VestingRestrictedAddresses: []string{founderAcc},
 		}))
-		dec := NewVestingPoolRestrictionDecorator(env.stateKeeper)
+		dec := NewVestingPoolRestrictionDecorator(env.stateKeeper, cdc)
 		ctx := env.ctx.WithBlockTime(cliffEnd.Add(-time.Minute))
 		_, err := dec.AnteHandle(ctx, mockTx{msgs: []sdk.Msg{
 			&stakingtypes.MsgCreateValidator{ValidatorAddress: "not-bech32"},

@@ -322,9 +322,9 @@ func (app *App) registerESIStateModule() error {
 func (app *App) setCustomAnteHandler() {
 	baseAnte := app.AnteHandler()
 	customDecorators := []sdk.AnteDecorator{
-		NewVestingPoolRestrictionDecorator(app.ESIStateKeeper),
-		NewExpeditedGovRestrictionDecorator(),
-		NewValidatorPoolNoVoteDecorator(app.ESIStateKeeper),
+		NewVestingPoolRestrictionDecorator(app.ESIStateKeeper, app.AppCodec()),
+		NewExpeditedGovRestrictionDecorator(app.ESIStateKeeper, app.AppCodec()),
+		NewValidatorPoolNoVoteDecorator(app.ESIStateKeeper, app.AppCodec()),
 	}
 	app.SetAnteHandler(func(ctx sdk.Context, tx sdk.Tx, simulate bool) (sdk.Context, error) {
 		if baseAnte != nil {
