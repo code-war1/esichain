@@ -8,6 +8,7 @@ import (
 
 	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	govv1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
 	govv1beta1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"
@@ -200,20 +201,26 @@ func TestVestingPoolRestrictionDecorator_FailClosedAndEdgeCases(t *testing.T) {
 		require.ErrorContains(t, err, "vesting_restricted_addresses is empty")
 	})
 
-	t.Run("empty_signer_and_invalid_valoper_does_not_panic", func(t *testing.T) {
+	t.Run("empty_signer_and_invalid_valoper_fails_closed", func(t *testing.T) {
+		a2, _ := makeTestAddr(0x02)
+		a3, _ := makeTestAddr(0x03)
+		a4, _ := makeTestAddr(0x04)
 		env := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
 		require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{
 			TotalEverMinted:            testESI(1_200_000_000).String(),
 			VestingCliffEndTime:        cliffEnd.Unix(),
-			VestingRestrictedAddresses: []string{founderAcc},
+			VestingRestrictedAddresses: []string{founderAcc, a2, a3, a4},
 		}))
 		dec := NewVestingPoolRestrictionDecorator(env.stateKeeper, cdc)
 		ctx := env.ctx.WithBlockTime(cliffEnd.Add(-time.Minute))
 		_, err := dec.AnteHandle(ctx, mockTx{msgs: []sdk.Msg{
 			&stakingtypes.MsgCreateValidator{ValidatorAddress: "not-bech32"},
+		}}, false, noopAnteNext)
+		require.ErrorIs(t, err, sdkerrors.ErrInvalidAddress)
+		_, err = dec.AnteHandle(ctx, mockTx{msgs: []sdk.Msg{
 			&govv1.MsgVote{Voter: ""},
 		}}, false, noopAnteNext)
-		require.NoError(t, err)
+		require.ErrorIs(t, err, sdkerrors.ErrInvalidAddress)
 	})
 
 	t.Run("genesis_validation_rejects_negative_cliff_empty_and_dup_addrs", func(t *testing.T) {
