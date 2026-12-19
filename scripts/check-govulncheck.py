@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run govulncheck -json ./... and fail CI on any callable advisory not in security/govulncheck-allowlist.json (L16)."""
+import datetime
 import json
 import os
 import subprocess
