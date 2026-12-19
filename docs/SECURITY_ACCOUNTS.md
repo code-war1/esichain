@@ -3,7 +3,7 @@
 **Audience:** Founder (`code-war1`), usable from **phone or desktop**.  
 **Purpose:** Eliminate the single point of failure where an automation bot pushes using the Founder's personal GitHub account. Going forward, the Founder's personal account (`code-war1`) is protected with hardware-backed 2FA / passkey and retains sole Admin/merge authority, while Grok pushes branches and opens pull requests through a **separate, least-privilege GitHub bot account** with **Write** access only.
 
-> **Hard Security Rule:** NEVER store Personal Access Tokens (PATs), passwords, SSH private keys, or 2FA recovery codes in git repositories, chat transcripts, logs, environment dumps, or shell scripts.
+> **Hard Security Rule:** NEVER paste a Personal Access Token (PAT), password, SSH private key, or 2FA recovery code into any AI chat, git repository, issue, pull request, log, or shell script. Connect Grok to GitHub using its **OAuth / GitHub App integration while signed in as the bot account**.
 
 ---
 
@@ -38,33 +38,21 @@ Switch back to your **Founder account (`code-war1`)**:
 | Push feature/fix branches | Allowed | Allowed |
 | Open, comment on, and update PRs | Allowed | Allowed |
 | Push directly to protected `main` | **Blocked** | Blocked by branch protection |
-| Merge PRs into protected `main` (when review/approval required) | **Blocked** | Allowed (Founder approves & merges) |
+| Merge PRs into protected `main` (with Require approvals = 1) | **Blocked** (cannot self-approve) | Allowed (Founder approves & merges) |
 | Change branch protection, webhooks, secrets, or collaborators | **Blocked** | Allowed |
 | Delete or transfer the repository | **Blocked** | Allowed |
 
 ---
 
-## 3. Issue a Scoped Fine-Grained Personal Access Token (PAT)
+## 3. Connect Grok's GitHub Integration While Signed In as the Bot Account
 
-Sign in to the **new bot account** (not `code-war1`):
+> **NEVER paste a Personal Access Token (PAT) or any token into any AI chat.** Do not create a PAT to share in chat or messages. Always connect through Grok's official GitHub OAuth / app connection flow.
 
-1. Open **Settings -> Developer settings -> Personal access tokens -> Fine-grained tokens** (`https://github.com/settings/personal-access-tokens/new`).
-2. Fill in:
-   - **Token name:** `esichain-bot-push-YYYY-MM` (include month/year for easy rotation).
-   - **Expiration:** **30 days** or **90 days** (short-lived; never "No expiration").
-   - **Resource owner:** The bot account (or `code-war1` if granting org-scoped access; verify `code-war1/esichain` appears under **Only select repositories**).
-   - **Repository access:** Choose **Only select repositories** -> select **`code-war1/esichain` ONLY**.
-3. Under **Repository permissions**, grant the **minimum required permissions**:
-   - **Contents:** `Read and write` (pushing branches and commits)
-   - **Pull requests:** `Read and write` (opening and updating PRs)
-   - **Metadata:** `Read-only` (selected automatically)
-   - **Workflows:** `Read and write` **ONLY if** the bot needs to edit `.github/workflows/*`; otherwise leave as `No access` so only the Founder can alter CI workflows.
-   - Leave **Administration**, **Actions secrets**, **Environments**, **Deployments**, and all **Account permissions** set to **No access**.
-4. Click **Generate token** and copy it once into a secure channel/secret vault for bot setup. Never paste it into git, issues, PRs, or scripts.
-
-### Token Rotation Schedule
-- Rotate the fine-grained PAT every **60–90 days** (or immediately if a bot environment is rebuilt, shared, or suspected compromised).
-- Revoke the previous PAT immediately after verifying the new one works.
+1. **Disconnect any existing `code-war1` GitHub connection** in Grok's app settings / connectors (if currently linked to `code-war1`).
+2. Open a **private/incognito browser window** (or ensure your browser's active GitHub session is signed in **only** as the new bot account, e.g., `esichain-grok-bot`, and **not** `code-war1`).
+3. Start Grok's **GitHub integration (OAuth / GitHub App connection)** flow from Grok's settings/connectors UI.
+4. When GitHub prompts you to authorize the integration, **verify the signed-in account in the top-right corner is the bot account** (never `code-war1`), and restrict repository access to **`code-war1/esichain` ONLY** if prompted.
+5. Complete the OAuth / app authorization in the browser. No token is ever copied or pasted into chat.
 
 ---
 
@@ -80,16 +68,6 @@ Sign in to your **Founder account (`code-war1`)**:
    - Best practice: register **at least two** FIDO2 keys or passkeys (one primary + one offline backup stored securely in a separate physical location).
 4. **Save GitHub Recovery Codes Offline:**
    - Download or write down the 16 recovery codes and store them offline (encrypted vault or locked physical safe). Never save them in cloud notes, email drafts, or git.
-5. **Verify Branch Protection on `main`** (`https://github.com/code-war1/esichain/settings/branches`):
-   - Require a pull request before merging (no direct pushes to `main`).
-   - Require status checks to pass before merging — all 4 required checks enabled:
-     1. `Build, test, and security checks`
-     2. `Check shell scripts`
-     3. `Check the Node apps`
-     4. `Automated live x/upgrade tests (L18 & L20)`
-   - Require branches to be up to date before merging.
-   - Keep **Do not allow bypassing the above settings** enabled (or restrict bypass strictly to the Founder's Admin account).
-   - Restrict force-pushes and branch deletion on `main`.
 
 ---
 
@@ -97,21 +75,38 @@ Sign in to your **Founder account (`code-war1`)**:
 
 Once Steps 1–4 are complete:
 
-1. **Founder confirms** the bot account username and provides the bot account's scoped fine-grained PAT to the bot runtime via its secure credential/vault mechanism (never committed to the repo).
-2. **Configure the bot's git/CLI auth** to authenticate strictly as the bot account:
-   - Log out any previous `code-war1` session in `gh auth logout`.
-   - Log in with the bot account's scoped PAT (`gh auth login --with-token`) and verify `gh auth status` shows **only** the bot username (never `code-war1`).
+1. **Founder confirms** in chat that the bot account has accepted the `Write` collaborator invitation and that Grok's GitHub OAuth / app integration has been re-connected while signed in as the bot account (without pasting any token).
+2. **Verify the bot's authenticated identity:**
+   - Verify `gh auth status` / the active GitHub integration shows **only** the bot username (never `code-war1`).
    - Set git commit author/committer identity to the bot account's name and GitHub noreply email.
 3. **Test with a harmless branch push** (verify pushing a non-`main` branch succeeds and direct push to `main` is rejected).
-4. **Revoke the old `code-war1` credential:**
-   - On `code-war1` -> **Settings -> Developer settings -> Personal access tokens** and **Settings -> Applications -> Authorized OAuth Apps / SSH and GPG keys**, revoke any token, SSH key, or app authorization previously used by the bot environment.
+4. **Revoke the old `code-war1` authorization:**
+   - On `code-war1` -> **Settings -> Applications -> Authorized OAuth Apps / Installed GitHub Apps** (and **Developer settings -> Personal access tokens** / **SSH and GPG keys** if any existed), revoke any authorization previously used by the bot environment.
 5. **Ongoing Policy:** After Founder confirmation, Grok pushes **only** with the dedicated bot account. Any attempt to push using `code-war1` is a security violation and must stop immediately.
 
 ---
 
-## 6. Hard Security Rules (Non-Negotiable)
+## 6. Final Step After Cutover: Require Approvals on `main` Branch Protection
 
-- **Zero secrets in git:** Never commit PATs, SSH keys, passwords, `.env` files, or recovery codes.
-- **Zero secrets in chats or logs:** Never echo tokens in shell commands (`set +x`), CI logs, PR descriptions, or chat replies.
+Immediately after confirming the bot account cutover in Step 5, sign in as the **Founder (`code-war1`)** and tighten branch protection on `main` so a `Write` account **cannot merge its own pull request**:
+
+1. Open **`https://github.com/code-war1/esichain/settings/branches`** and edit the protection rule for `main` (or the active ruleset targeting `main`).
+2. Confirm **Require a pull request before merging** is enabled, and turn ON BOTH of the following settings:
+   - **Require approvals:** set required approving reviews to **`1`**.
+   - **Require approval of the most recent reviewable push:** **checked / enabled** (so any new commit pushed after approval dismisses/invalidates prior approval and requires fresh Founder review).
+3. Confirm all **4 required status checks** remain enabled (with **Require branches to be up to date before merging**):
+   1. `Build, test, and security checks`
+   2. `Check shell scripts`
+   3. `Check the Node apps`
+   4. `Automated live x/upgrade tests (L18 & L20)`
+4. Keep **Restrict force-pushes** and **Restrict branch deletion** enabled on `main`.
+5. **Result:** The bot account (`Write`) can push branches and open/update PRs, but GitHub blocks it from approving or merging its own PR into `main`. Only the Founder (`code-war1`, protected by passkey/hardware 2FA) can approve and merge.
+
+---
+
+## 7. Hard Security Rules (Non-Negotiable)
+
+- **Zero tokens in AI chat:** NEVER paste a Personal Access Token (PAT) or any secret/token into any AI chat; always use Grok's GitHub OAuth / app connection while signed in as the bot account.
+- **Zero secrets in git or logs:** Never commit PATs, SSH keys, passwords, `.env` files, or recovery codes, and never echo credentials in shell commands, CI logs, or PR descriptions.
 - **Least privilege by default:** The bot never receives Admin/Maintain rights, never merges into `main`, and never edits branch protection.
-- **Founder holds the keys:** Only the Founder (`code-war1`, protected by passkey/hardware 2FA) merges PRs into `main`, approves releases, and manages repository access.
+- **Founder holds the keys:** Only the Founder (`code-war1`, protected by passkey/hardware 2FA) approves and merges PRs into `main`, approves releases, and manages repository access.
