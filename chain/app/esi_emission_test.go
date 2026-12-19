@@ -150,6 +150,9 @@ func newMintTestEnv(t *testing.T, initialSupply sdkmath.Int, blocksPerYear uint6
 		p.BlocksPerYear = blocksPerYear
 		require.NoError(t, k.Params.Set(tctx, p))
 		require.NoError(t, k.Minter.Set(tctx, minttypes.DefaultInitialMinter()))
+		if initialSupply.LTE(MaxSupplyUesi) {
+			require.NoError(t, stateKeeper.SetTotalEverMinted(tctx, initialSupply))
+		}
 	}
 
 	return &mintTestEnv{
@@ -234,7 +237,8 @@ func TestESICappedMintFn_AtCapMintsZero(t *testing.T) {
 
 func TestESICappedMintFn_AboveCapInitialSupplyRejected(t *testing.T) {
 	env := newMintTestEnv(t, MaxSupplyUesi.Add(testOneESI), 1000, true)
-	require.ErrorContains(t, env.mintFn(env.ctx, &env.keeper), "exceeds hard cap")
+	require.ErrorContains(t, env.stateKeeper.SetTotalEverMinted(env.ctx, MaxSupplyUesi.Add(testOneESI)), "exceeds hard cap")
+	require.ErrorIs(t, env.mintFn(env.ctx, &env.keeper), ErrTotalEverMintedNotInitialized)
 }
 
 func TestESICappedMintFn_ClampToRemaining(t *testing.T) {
@@ -382,4 +386,25 @@ func TestESICappedMintFn_MultiBlockStatePersistence(t *testing.T) {
 	require.True(t, found)
 	require.Equal(t, genesis.Add(env.bank.get(env.bank.everMinted, testUesi)), ever)
 	require.True(t, ever.LTE(MaxSupplyUesi))
+}
+
+// TestL25_MissingTotalEverMintedFailsClosed verifies L25:
+// total_ever_minted may only be set during InitGenesis. If it is missing during
+// normal block minting (e.g., store corruption or skipped genesis init), ESICappedMintFn
+// must fail closed rather than initializing from current supply (which after burns
+// would allow minting beyond the 1.5B ESI hard cap).
+func TestL25_MissingTotalEverMintedFailsClosed(t *testing.T) {
+	env := newMintTestEnv(t, testESI(1_000_000_000), 1000, true)
+	// Remove total_ever_minted to simulate missing state after InitGenesis
+	require.NoError(t, env.stateKeeper.TotalEverMinted.Remove(env.ctx))
+
+	err := env.mintFn(env.ctx, &env.keeper)
+	require.Error(t, err, "missing total_ever_minted must fail closed")
+	require.ErrorIs(t, err, ErrTotalEverMintedNotInitialized)
+
+	// Confirm no coins were minted and total_ever_minted was NOT auto-initialized from supply
+	require.True(t, env.bank.get(env.bank.everMinted, testUesi).IsZero())
+	_, found, getErr := env.stateKeeper.GetTotalEverMinted(env.ctx)
+	require.NoError(t, getErr)
+	require.False(t, found, "total_ever_minted must remain unset on fail-closed error")
 }

@@ -5,6 +5,10 @@ import (
 	"testing"
 
 	sdkmath "cosmossdk.io/math"
+	"cosmossdk.io/log/v2"
+	dbm "github.com/cosmos/cosmos-db"
+	"github.com/cosmos/cosmos-sdk/baseapp"
+	"github.com/cosmos/cosmos-sdk/runtime"
 	"github.com/stretchr/testify/require"
 )
 
@@ -158,4 +162,111 @@ func TestESIState_GenesisImportValidation(t *testing.T) {
 		require.Error(t, env.stateKeeper.SetTotalEverMinted(env.ctx, sdkmath.NewInt(-1)))
 		require.Error(t, env.stateKeeper.SetTotalEverMinted(env.ctx, MaxSupplyUesi.Add(sdkmath.NewInt(1))))
 	})
+}
+
+// TestL25_ExportGenesisFailsClosedWhenTotalEverMintedMissing verifies F-13 / L25:
+// ExportGenesis (including partial --modules-to-export) must return a fatal error
+// wrapping ErrTotalEverMintedNotInitialized rather than silently exporting "0"
+// when total_ever_minted is absent from the esistate KVStore.
+func TestL25_ExportGenesisFailsClosedWhenTotalEverMintedMissing(t *testing.T) {
+	env := newMintTestEnv(t, testESI(1_200_000_000), 100, false)
+	_, err := env.stateKeeper.ExportGenesis(env.ctx)
+	require.Error(t, err, "ExportGenesis must fail closed when total_ever_minted is missing")
+	require.ErrorIs(t, err, ErrTotalEverMintedNotInitialized)
+
+	// AppModule.ExportGenesis must panic (fail closed) on missing total_ever_minted
+	mod := NewESIStateAppModule(env.stateKeeper)
+	require.Panics(t, func() {
+		mod.ExportGenesis(env.ctx, nil)
+	})
+}
+
+// TestL25_SetTotalEverMintedMonotonic verifies Item 12 / L25 extended:
+// SetTotalEverMinted must refuse any value lower than the already-stored total_ever_minted,
+// while still allowing equal or strictly increasing values up to MaxSupplyUesi.
+func TestL25_SetTotalEverMintedMonotonic(t *testing.T) {
+	initial := testESI(1_200_000_000)
+	env := newMintTestEnv(t, initial, 100, true)
+
+	// Equal value is allowed (idempotent).
+	require.NoError(t, env.stateKeeper.SetTotalEverMinted(env.ctx, initial))
+
+	// Higher value (within cap) is allowed.
+	higher := initial.Add(testESI(100))
+	require.NoError(t, env.stateKeeper.SetTotalEverMinted(env.ctx, higher))
+
+	// Decreasing back to initial (or any lower value) must fail.
+	err := env.stateKeeper.SetTotalEverMinted(env.ctx, initial)
+	require.Error(t, err, "SetTotalEverMinted must reject values lower than the stored total")
+	require.Contains(t, err.Error(), "monotonic")
+
+	err = env.stateKeeper.SetTotalEverMinted(env.ctx, higher.Sub(sdkmath.NewInt(1)))
+	require.Error(t, err, "SetTotalEverMinted must reject even a 1 uesi decrease")
+
+	// Stored value must remain unchanged at higher.
+	got, found, err := env.stateKeeper.GetTotalEverMinted(env.ctx)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.True(t, got.Equal(higher), "expected stored total_ever_minted %s, got %s", higher, got)
+}
+
+// TestL25_SetCustomAnteHandlerPanicsOnNilBaseAnte verifies Item 12 / L25 extended:
+// setCustomAnteHandler must refuse to start (panic) if the base SDK AnteHandler is nil
+// rather than silently skipping SDK signature/fee/nonce verification.
+func TestL25_SetCustomAnteHandlerPanicsOnNilBaseAnte(t *testing.T) {
+	bApp := baseapp.NewBaseApp("esichain-test", log.NewNopLogger(), dbm.NewMemDB(), nil)
+	testApp := &App{
+		App: &runtime.App{BaseApp: bApp},
+	}
+	require.Nil(t, testApp.AnteHandler(), "fresh BaseApp should have nil AnteHandler")
+	require.PanicsWithValue(
+		t,
+		"esichain: base AnteHandler is nil; refusing to start without SDK ante verification (L25)",
+		func() {
+			testApp.setCustomAnteHandler()
+		},
+	)
+}
+
+// TestL25_CounterResetAfterBurnHaltsAndNeverRebuildsToReducedSupply verifies Item 15 / L25:
+// Initial 1.2B ESI supply -> burn 100M ESI -> supply is now 1.1B ESI -> delete/omit
+// total_ever_minted counter -> next mint / block / ExportGenesis MUST halt with a fatal
+// error wrapping ErrTotalEverMintedNotInitialized and NEVER rebuild total_ever_minted to 1.1B.
+func TestL25_CounterResetAfterBurnHaltsAndNeverRebuildsToReducedSupply(t *testing.T) {
+	initial := testESI(1_200_000_000)
+	burnAmt := testESI(100_000_000)
+	reducedSupply := initial.Sub(burnAmt) // 1.1B ESI
+
+	env := newMintTestEnv(t, initial, 100, true)
+
+	// Confirm total_ever_minted starts at 1.2B ESI.
+	got, found, err := env.stateKeeper.GetTotalEverMinted(env.ctx)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.True(t, got.Equal(initial))
+
+	// Burn 100M ESI so current bank supply drops to 1.1B ESI.
+	env.bank.supply[testUesi] = reducedSupply
+	require.True(t, env.bank.GetSupply(env.ctx, testUesi).Amount.Equal(reducedSupply))
+
+	// Simulate counter deletion / corruption by removing total_ever_minted from esistate KVStore.
+	require.NoError(t, env.stateKeeper.TotalEverMinted.Remove(env.ctx))
+	_, found, err = env.stateKeeper.GetTotalEverMinted(env.ctx)
+	require.NoError(t, err)
+	require.False(t, found)
+
+	// Next block mint MUST halt with a fatal error and mint 0 tokens.
+	err = env.mintFn(env.ctx, &env.keeper)
+	require.Error(t, err, "ESICappedMintFn must fail closed when total_ever_minted is deleted after a burn")
+	require.ErrorIs(t, err, ErrTotalEverMintedNotInitialized)
+	require.True(t, env.bank.get(env.bank.everMinted, testUesi).IsZero(), "no tokens may be minted when counter is missing")
+
+	// Counter MUST remain absent — NEVER silently rebuilt to the reduced 1.1B supply.
+	_, foundAfter, err := env.stateKeeper.GetTotalEverMinted(env.ctx)
+	require.NoError(t, err)
+	require.False(t, foundAfter, "total_ever_minted must NEVER be rebuilt from reduced post-burn supply (1.1B)")
+
+	// ExportGenesis MUST also fail closed.
+	_, err = env.stateKeeper.ExportGenesis(env.ctx)
+	require.ErrorIs(t, err, ErrTotalEverMintedNotInitialized)
 }

@@ -53,7 +53,7 @@ func (app *App) verifyESIStateForRehearsal(ctx context.Context, planName string)
 	minted, err := app.ESIStateKeeper.TotalEverMinted.Get(ctx)
 	if err != nil {
 		if errors.Is(err, collections.ErrNotFound) {
-			return nil
+			return fmt.Errorf("%s: %w", planName, ErrTotalEverMintedNotInitialized)
 		}
 		return fmt.Errorf("%s: failed to read total_ever_minted: %w", planName, err)
 	}

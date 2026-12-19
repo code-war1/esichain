@@ -115,7 +115,7 @@ func TestExpeditedGovRestrictionDecorator(t *testing.T) {
 		require.Error(t, err)
 		require.ErrorContains(t, err, "codec is nil")
 
-		freshEnv := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
+		freshEnv := newMintTestEnv(t, testESI(1_200_000_000), 100, false)
 		uninitDec := NewExpeditedGovRestrictionDecorator(freshEnv.stateKeeper, cdc)
 		_, err = uninitDec.AnteHandle(freshEnv.ctx, mockTx{msgs: []sdk.Msg{&banktypes.MsgSend{}}}, false, noopAnteNext)
 		require.Error(t, err)

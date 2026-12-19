@@ -78,3 +78,33 @@ func TestL20_UpgradeV0551RehearsalHandler(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "current supply")
 }
+
+// TestL25_RehearsalUpgradeFailsClosedWhenTotalEverMintedMissing verifies L25:
+// verifyESIStateForRehearsal and v0551RehearsalUpgradeHandler must return a fatal
+// error (never nil) when total_ever_minted is missing from the esistate store.
+func TestL25_RehearsalUpgradeFailsClosedWhenTotalEverMintedMissing(t *testing.T) {
+	testApp := New(
+		log.NewNopLogger(),
+		dbm.NewMemDB(),
+		nil,
+		true,
+		simtestutil.NewAppOptionsWithFlagHome(t.TempDir()),
+	)
+	ctx := testApp.NewUncachedContext(false, cmtproto.Header{
+		Height: 55,
+		Time:   time.Date(2026, 12, 19, 16, 0, 0, 0, time.UTC),
+	})
+
+	// Do NOT set TotalEverMinted in ESIStateKeeper
+	err := testApp.verifyESIStateForRehearsal(ctx, UpgradeV0551RehearsalName)
+	require.Error(t, err, "missing total_ever_minted must be a fatal error during rehearsal upgrade")
+	require.ErrorIs(t, err, ErrTotalEverMintedNotInitialized)
+
+	fromVM := testApp.ModuleManager.GetVersionMap()
+	_, err = testApp.v0551RehearsalUpgradeHandler(ctx, upgradetypes.Plan{
+		Name:   UpgradeV0551RehearsalName,
+		Height: 55,
+	}, fromVM)
+	require.Error(t, err)
+	require.ErrorIs(t, err, ErrTotalEverMintedNotInitialized)
+}
