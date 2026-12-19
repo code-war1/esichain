@@ -102,7 +102,8 @@ gp["expedited_min_deposit"] = [{"denom": "uesi", "amount": "1000000"}]
 json.dump(g, open(gen_path, "w"), indent=2)
 
 cfg = open(cfg_path).read()
-cfg = re.sub(r'timeout_commits*=s*"[^"]+"', 'timeout_commit = "500ms"', cfg)
+cfg, n = re.subn(r'(?m)^timeout_commit\s*=\s*"[^"]+"', 'timeout_commit = "500ms"', cfg)
+assert n == 1, f"expected 1 timeout_commit replacement, got {n}"
 open(cfg_path, "w").write(cfg)
 PY
 
