@@ -41,6 +41,7 @@ import (
 	slashingtypes "github.com/cosmos/cosmos-sdk/x/slashing/types"
 	_ "github.com/cosmos/cosmos-sdk/x/staking" // import for side-effects
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
+	ratelimittypes "github.com/cosmos/ibc-go/v11/modules/apps/rate-limiting/types"
 	ibctransfertypes "github.com/cosmos/ibc-go/v11/modules/apps/transfer/types"
 	ibcexported "github.com/cosmos/ibc-go/v11/modules/core/exported"
 )
@@ -92,6 +93,7 @@ var (
 						stakingtypes.ModuleName,
 						// ibc modules
 						ibcexported.ModuleName,
+						ratelimittypes.ModuleName,
 					},
 					EndBlockers: []string{
 						banktypes.ModuleName,
@@ -125,6 +127,7 @@ var (
 						// ibc modules
 						ibcexported.ModuleName,
 						ibctransfertypes.ModuleName,
+						ratelimittypes.ModuleName,
 					},
 				}),
 			},

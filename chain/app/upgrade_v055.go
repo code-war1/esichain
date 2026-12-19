@@ -7,6 +7,7 @@ import (
 	storetypes "github.com/cosmos/cosmos-sdk/store/v2/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
 	upgradetypes "github.com/cosmos/cosmos-sdk/x/upgrade/types"
+	ratelimittypes "github.com/cosmos/ibc-go/v11/modules/apps/rate-limiting/types"
 )
 
 // UpgradeV055Name is the on-chain x/upgrade plan name for migrating ESI Chain
@@ -38,6 +39,7 @@ func (app *App) registerUpgradeHandlers() {
 
 	if upgradeInfo.Name == UpgradeV055Name && !app.UpgradeKeeper.IsSkipHeight(upgradeInfo.Height) {
 		storeUpgrades := storetypes.StoreUpgrades{
+			Added:   []string{ratelimittypes.StoreKey},
 			Deleted: []string{"params"},
 		}
 		app.SetStoreLoader(upgradetypes.UpgradeStoreLoader(upgradeInfo.Height, &storeUpgrades))

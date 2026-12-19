@@ -2,13 +2,16 @@ package app
 
 import (
 	"cosmossdk.io/core/appmodule"
-	storetypes "github.com/cosmos/cosmos-sdk/store/v2/types"
 	"github.com/cosmos/cosmos-sdk/codec"
 	"github.com/cosmos/cosmos-sdk/runtime"
 	servertypes "github.com/cosmos/cosmos-sdk/server/types"
+	storetypes "github.com/cosmos/cosmos-sdk/store/v2/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
+	ratelimit "github.com/cosmos/ibc-go/v11/modules/apps/rate-limiting"
+	ratelimitkeeper "github.com/cosmos/ibc-go/v11/modules/apps/rate-limiting/keeper"
+	ratelimittypes "github.com/cosmos/ibc-go/v11/modules/apps/rate-limiting/types"
 	ibctransfer "github.com/cosmos/ibc-go/v11/modules/apps/transfer"
 	ibctransferkeeper "github.com/cosmos/ibc-go/v11/modules/apps/transfer/keeper"
 	ibctransfertypes "github.com/cosmos/ibc-go/v11/modules/apps/transfer/types"
@@ -23,12 +26,14 @@ import (
 	ibctm "github.com/cosmos/ibc-go/v11/modules/light-clients/07-tendermint"
 )
 
-// registerIBCModules registers IBC keepers and non-depinject modules (Phase 1: core IBC + ICS-20 transfer).
+// registerIBCModules registers IBC keepers and non-depinject modules:
+// core IBC + ICS-20 transfer wrapped with governance-controlled IBC rate-limiting middleware (L8).
 func (app *App) registerIBCModules(_ servertypes.AppOptions) error {
 	// set up non depinject support modules store keys
 	if err := app.RegisterStores(
 		storetypes.NewKVStoreKey(ibcexported.StoreKey),
 		storetypes.NewKVStoreKey(ibctransfertypes.StoreKey),
+		storetypes.NewKVStoreKey(ratelimittypes.StoreKey),
 	); err != nil {
 		return err
 	}
@@ -40,6 +45,17 @@ func (app *App) registerIBCModules(_ servertypes.AppOptions) error {
 		app.appCodec,
 		runtime.NewKVStoreService(app.GetKey(ibcexported.StoreKey)),
 		app.UpgradeKeeper,
+		govModuleAddr,
+	)
+
+	// Create IBC rate-limiting keeper (L8) — sole authority is x/gov module account (no admin keys)
+	app.RateLimitKeeper = ratelimitkeeper.NewKeeper(
+		app.appCodec,
+		app.AuthKeeper.AddressCodec(),
+		runtime.NewKVStoreService(app.GetKey(ratelimittypes.StoreKey)),
+		app.IBCKeeper.ChannelKeeper,
+		app.IBCKeeper.ClientKeeper,
+		app.BankKeeper,
 		govModuleAddr,
 	)
 
@@ -55,8 +71,13 @@ func (app *App) registerIBCModules(_ servertypes.AppOptions) error {
 		govModuleAddr,
 	)
 
-	// Create IBC transfer stack
-	var transferStack porttypes.IBCModule = ibctransfer.NewIBCModule(app.TransferKeeper)
+	// Wrap ICS-20 transfer stack with governance-controlled rate-limiting middleware (L8)
+	transferModule := ibctransfer.NewIBCModule(app.TransferKeeper)
+	rateLimitMiddleware := ratelimit.NewIBCMiddleware(app.RateLimitKeeper)
+	rateLimitMiddleware.SetUnderlyingApplication(transferModule)
+	rateLimitMiddleware.SetICS4Wrapper(app.IBCKeeper.ChannelKeeper)
+	app.TransferKeeper.WithICS4Wrapper(rateLimitMiddleware)
+	var transferStack porttypes.IBCModule = rateLimitMiddleware
 
 	// Create IBC v2 transfer stack
 	var transferStackV2 ibcapi.IBCModule = ibctransferv2.NewIBCModule(app.TransferKeeper)
@@ -84,6 +105,7 @@ func (app *App) registerIBCModules(_ servertypes.AppOptions) error {
 	if err := app.RegisterModules(
 		ibc.NewAppModule(app.IBCKeeper),
 		ibctransfer.NewAppModule(app.TransferKeeper),
+		ratelimit.NewAppModule(app.RateLimitKeeper),
 		ibctm.NewAppModule(tmLightClientModule),
 		solomachine.NewAppModule(soloLightClientModule),
 	); err != nil {
@@ -93,12 +115,12 @@ func (app *App) registerIBCModules(_ servertypes.AppOptions) error {
 	return nil
 }
 
-// RegisterIBC Since the IBC modules don't support dependency injection,
-// we need to manually register the modules on the client side.
+// RegisterIBC registers IBC modules on the client side.
 func RegisterIBC(cdc codec.Codec) map[string]appmodule.AppModule {
 	modules := map[string]appmodule.AppModule{
 		ibcexported.ModuleName:      ibc.NewAppModule(&ibckeeper.Keeper{}),
 		ibctransfertypes.ModuleName: ibctransfer.NewAppModule(&ibctransferkeeper.Keeper{}),
+		ratelimittypes.ModuleName:   ratelimit.NewAppModule(&ratelimitkeeper.Keeper{}),
 		ibctm.ModuleName:            ibctm.NewAppModule(ibctm.NewLightClientModule(cdc, ibcclienttypes.StoreProvider{})),
 		solomachine.ModuleName:      solomachine.NewAppModule(solomachine.NewLightClientModule(cdc, ibcclienttypes.StoreProvider{})),
 	}

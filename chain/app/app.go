@@ -36,6 +36,7 @@ import (
 	mintkeeper "github.com/cosmos/cosmos-sdk/x/mint/keeper"
 	slashingkeeper "github.com/cosmos/cosmos-sdk/x/slashing/keeper"
 	stakingkeeper "github.com/cosmos/cosmos-sdk/x/staking/keeper"
+	ratelimitkeeper "github.com/cosmos/ibc-go/v11/modules/apps/rate-limiting/keeper"
 	ibctransferkeeper "github.com/cosmos/ibc-go/v11/modules/apps/transfer/keeper"
 	ibckeeper "github.com/cosmos/ibc-go/v11/modules/core/keeper"
 
@@ -86,6 +87,7 @@ type App struct {
 	// ibc keepers
 	IBCKeeper           *ibckeeper.Keeper
 	TransferKeeper      *ibctransferkeeper.Keeper
+	RateLimitKeeper      *ratelimitkeeper.Keeper
 
 	// simulation manager
 	sm *module.SimulationManager
