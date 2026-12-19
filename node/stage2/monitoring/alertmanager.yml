@@ -1,6 +1,8 @@
-# Alertmanager configuration for ESI Chain Stage 2 (Telegram bot alerts).
-# Replace YOUR_TELEGRAM_BOT_TOKEN and YOUR_TELEGRAM_CHAT_ID before starting docker compose.
-# NEVER commit real bot tokens or chat IDs to git.
+# Alertmanager configuration for ESI Chain Stage 2 (private Telegram channel alerts — L23).
+# The Telegram bot token is NEVER placed in this file or inside the git repository.
+# Alertmanager reads it at runtime via bot_token_file from a host file OUTSIDE the repo
+# (/etc/esichain/secrets/telegram_bot_token, chmod 600), mounted read-only (:ro) into
+# the container at /run/secrets/telegram_bot_token via docker-compose.yml.
 
 global:
   resolve_timeout: 5m
@@ -15,8 +17,8 @@ route:
 receivers:
   - name: telegram-ops
     telegram_configs:
-      - bot_token: 'YOUR_TELEGRAM_BOT_TOKEN'
-        chat_id: 0 # Replace with YOUR_TELEGRAM_CHAT_ID (integer, e.g. -1001234567890)
+      - bot_token_file: /run/secrets/telegram_bot_token
+        chat_id: -1000000000000 # Replace with your PRIVATE Telegram channel ID (negative -100... integer; never commit real ID)
         parse_mode: 'HTML'
         send_resolved: true
         message: >-

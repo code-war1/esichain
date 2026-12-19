@@ -19,8 +19,11 @@ services:
     restart: unless-stopped
     volumes:
       - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
-    command:
-      - '--config.file=/etc/alertmanager/alertmanager.yml'
+      - ${ESI_SECRETS_DIR:-/etc/esichain/secrets}/telegram_bot_token:/run/secrets/telegram_bot_token:ro
+    entrypoint:
+      - '/bin/sh'
+      - '-c'
+      - 'amtool check-config /etc/alertmanager/alertmanager.yml && exec /bin/alertmanager --config.file=/etc/alertmanager/alertmanager.yml'
     ports:
       - '127.0.0.1:9093:9093'
 

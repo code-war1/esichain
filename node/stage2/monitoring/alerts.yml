@@ -1,6 +1,46 @@
 groups:
   - name: esi_stage2_consensus_alerts
     rules:
+      - alert: ESITargetDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+          priority: P0
+        annotations:
+          summary: "Scrape target {{ $labels.instance }} ({{ $labels.job }}) is DOWN (up == 0)"
+          description: "Prometheus cannot scrape {{ $labels.instance }}. Check esichaind, node_exporter, UFW, and server reachability."
+
+      - alert: ESIConsensusHeightAbsent
+        expr: absent(cometbft_consensus_height)
+        for: 1m
+        labels:
+          severity: critical
+          priority: P0
+        annotations:
+          summary: "cometbft_consensus_height metric is completely ABSENT"
+          description: "No validator or sentry is exporting CometBFT consensus metrics. Check all nodes immediately."
+
+      - alert: ESIRemoteSignerDisconnected
+        expr: (cometbft_consensus_validator_power > 0 and increase(cometbft_consensus_validator_missed_blocks[2m]) >= 3) or up{job="cosmos-kms"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          priority: P0
+        annotations:
+          summary: "Validator remote signer (cosmos-kms) disconnected or failing to sign on {{ $labels.instance }}"
+          description: "Active validator is missing consecutive blocks or cosmos-kms target is down. Verify KMS host, VPN/WireGuard tunnel, and priv_validator_laddr."
+
+      - alert: ESIDoubleSignEvidence
+        expr: increase(cometbft_consensus_byzantine_validators[5m]) > 0
+        for: 0s
+        labels:
+          severity: critical
+          priority: P0
+        annotations:
+          summary: "DOUBLE-SIGN / BYZANTINE EVIDENCE detected on {{ $labels.instance }}"
+          description: "CometBFT observed Byzantine validator evidence. Halt affected signer immediately and follow docs/INCIDENT_RESPONSE.md P0 runbook."
+
       - alert: ESIChainHalt
         expr: increase(cometbft_consensus_height[1m]) == 0
         for: 30s
