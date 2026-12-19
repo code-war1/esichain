@@ -11,17 +11,26 @@
 
 ---
 
-## Step 2 — Install the `esichaind` Binary (SDK `v0.55.2`) on Each Node
+## Step 2 — Install & Verify the `esichaind` Binary (SDK `v0.55.2`, Exact Commit + SHA-256 — L24)
 
-Stage 2 starts **directly on Cosmos SDK `v0.55.2`** (L20) with **`cosmos-kms` enabled from Day 1** (TMKMS is deprecated and NOT used):
+Stage 2 starts **directly on Cosmos SDK `v0.55.2`** (L20) with **`cosmos-kms` enabled from Day 1** (TMKMS is deprecated and NOT used). Every operator **MUST** check out the exact pinned commit from `docs/stage2/STAGE2_RELEASES.md` and verify the binary's SHA-256 checksum before starting any node:
 
 ```bash
-# Build from the verified release commit on your build machine or node (Go 1.27+):
+# 1. Check out the EXACT published Stage 2 commit (see docs/stage2/STAGE2_RELEASES.md):
 git clone https://github.com/code-war1/esichain.git
 cd esichain
-go build -o /usr/local/bin/esichaind ./chain/cmd/esichaind
+git checkout 2c84b9a696ad2768bfc27816af2987a255f48eb8
+
+# 2. Build deterministically for this server (amd64 for VPS, arm64 for Raspberry Pi/ARM):
+./scripts/build-stage2-release.sh --arch amd64 --out-dir ./build/stage2-release --verify
+
+# 3. Install and verify the installed binary's SHA-256 checksum (aborts on mismatch):
+sudo install -m 0755 ./build/stage2-release/esichaind-linux-amd64 /usr/local/bin/esichaind
+bash node/stage2/verify-binary-checksum.sh /usr/local/bin/esichaind amd64
 esichaind version --long | grep cosmos_sdk_version
 ```
+
+> **Do NOT start `esichaind` if `verify-binary-checksum.sh` reports a mismatch.**
 
 ---
 
