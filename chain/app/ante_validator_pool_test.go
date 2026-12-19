@@ -21,6 +21,8 @@ func TestValidatorPoolNoVoteDecorator(t *testing.T) {
 	env := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
 	require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{
 		TotalEverMinted:            testESI(1_200_000_000).String(),
+		VestingCliffEndTime:        1797638400,
+		VestingRestrictedAddresses: []string{otherAcc},
 		ValidatorDelegationAddress: valDelAcc,
 		OnChainFivePctCapEnabled:   false,
 	}))

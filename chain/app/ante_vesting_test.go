@@ -54,6 +54,7 @@ func TestVestingPoolRestrictionDecorator_AllBlockedMessagesBeforeCliff(t *testin
 		TotalEverMinted:            testESI(1_200_000_000).String(),
 		VestingCliffEndTime:        cliffEnd.Unix(),
 		VestingRestrictedAddresses: []string{founderAcc, investorAcc, ecoAcc, treasuryAcc},
+		ValidatorDelegationAddress: normalAcc,
 	}))
 
 	// Verify export/import round-trip preserves L1 config
@@ -193,10 +194,8 @@ func TestVestingPoolRestrictionDecorator_FailClosedAndEdgeCases(t *testing.T) {
 
 	t.Run("empty_restricted_addresses_fails_closed_L17", func(t *testing.T) {
 		env := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
-		require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{
-			TotalEverMinted:     testESI(1_200_000_000).String(),
-			VestingCliffEndTime: cliffEnd.Unix(),
-		}))
+		// L32: InitGenesis now rejects empty VestingRestrictedAddresses; write cliff directly to test AnteHandler defense-in-depth.
+		require.NoError(t, env.stateKeeper.VestingCliffEndTime.Set(env.ctx, cliffEnd.Unix()))
 		dec := NewVestingPoolRestrictionDecorator(env.stateKeeper, cdc)
 		_, err := dec.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{&banktypes.MsgSend{}}}, false, noopAnteNext)
 		require.Error(t, err)
@@ -212,6 +211,7 @@ func TestVestingPoolRestrictionDecorator_FailClosedAndEdgeCases(t *testing.T) {
 			TotalEverMinted:            testESI(1_200_000_000).String(),
 			VestingCliffEndTime:        cliffEnd.Unix(),
 			VestingRestrictedAddresses: []string{founderAcc, a2, a3, a4},
+			ValidatorDelegationAddress: founderAcc,
 		}))
 		dec := NewVestingPoolRestrictionDecorator(env.stateKeeper, cdc)
 		ctx := env.ctx.WithBlockTime(cliffEnd.Add(-time.Minute))

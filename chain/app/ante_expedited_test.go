@@ -14,9 +14,7 @@ import (
 func TestExpeditedGovRestrictionDecorator(t *testing.T) {
 	cdc := newTestAnteCodec(t)
 	env := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
-	require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{
-		TotalEverMinted: testESI(1_200_000_000).String(),
-	}))
+	require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, validTestESIStateGenesis(testESI(1_200_000_000).String())))
 	dec := NewExpeditedGovRestrictionDecorator(env.stateKeeper, cdc)
 
 	upgradeAny := mustPackAny(t, &upgradetypes.MsgSoftwareUpgrade{Plan: upgradetypes.Plan{Name: "v0.55", Height: 100}})

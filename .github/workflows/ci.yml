@@ -35,6 +35,21 @@ jobs:
         run: |
           go test -mod=readonly -race -coverprofile=coverage.out -count=1 -timeout 30m ./...
           go tool cover -func=coverage.out
+      - name: Run short app simulation (L35)
+        run: |
+          for seed in 1 2 4 6; do
+            echo "=== Simulation seed=$seed (50 blocks) ==="
+            out=$(go test -mod=readonly -v ./chain/app -run '^TestFullAppSimulation$' -Enabled=true -NumBlocks=50 -BlockSize=20 -Commit=true -Seed="$seed")
+            echo "$out" | tail -n 25
+            echo "$out" | grep -q -- "--- PASS: TestFullAppSimulation" || { echo "ERROR: TestFullAppSimulation did not PASS for seed=$seed" >&2; exit 1; }
+          done
+          echo "=== Simulation seed=11 (genesis supply cap regression check) ==="
+          out11=$(go test -mod=readonly -v ./chain/app -run '^TestFullAppSimulation$' -Enabled=true -NumBlocks=50 -BlockSize=20 -Commit=true -Seed=11)
+          echo "$out11" | tail -n 25
+          if echo "$out11" | grep -q "skipping application simulation"; then
+            echo "ERROR: TestFullAppSimulation was skipped for seed=11" >&2
+            exit 1
+          fi
       - name: Install security scanners
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
