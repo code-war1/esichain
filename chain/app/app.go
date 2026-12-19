@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"io"
 
 	clienthelpers "cosmossdk.io/client/v2/helpers"
@@ -208,6 +209,15 @@ func New(
 	// Manually set the module version map as shown below.
 	// The upgrade module will automatically handle de-duplication of the module version map.
 	app.SetInitChainer(func(ctx sdk.Context, req *abci.RequestInitChain) (*abci.ResponseInitChain, error) {
+		if len(req.AppStateBytes) > 0 {
+			var genesisState map[string]json.RawMessage
+			if err := json.Unmarshal(req.AppStateBytes, &genesisState); err != nil {
+				return nil, err
+			}
+			if err := ValidateESIDenomGenesis(app.AppCodec(), genesisState); err != nil {
+				return nil, err
+			}
+		}
 		if err := app.UpgradeKeeper.SetModuleVersionMap(ctx, app.ModuleManager.GetVersionMap()); err != nil {
 			return nil, err
 		}
@@ -320,6 +330,7 @@ func (app *App) setCustomAnteHandler() {
 		NewVestingPoolRestrictionDecorator(app.ESIStateKeeper, app.AppCodec()),
 		NewExpeditedGovRestrictionDecorator(app.ESIStateKeeper, app.AppCodec()),
 		NewValidatorPoolNoVoteDecorator(app.ESIStateKeeper, app.AppCodec()),
+		NewDenomInvariantDecorator(app.AppCodec()),
 	}
 	app.SetAnteHandler(func(ctx sdk.Context, tx sdk.Tx, simulate bool) (sdk.Context, error) {
 		if baseAnte != nil {

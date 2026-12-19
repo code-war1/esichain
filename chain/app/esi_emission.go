@@ -52,6 +52,9 @@ func ESICappedMintFn(stateKeeperGetter func() *ESIStateKeeper) mintkeeper.MintFn
 		if err != nil {
 			return err
 		}
+		if params.MintDenom != ESIBondDenom {
+			return fmt.Errorf("mint denom must be %q, got %q (L36)", ESIBondDenom, params.MintDenom)
+		}
 		supply, err := k.StakingTokenSupply(ctx)
 		if err != nil {
 			return err
