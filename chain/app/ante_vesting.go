@@ -14,10 +14,11 @@ import (
 
 // VestingPoolRestrictionDecorator blocks staking and governance messages from
 // the 4 vested pool addresses (founder, investor-reserve, ecosystem-development,
-// treasury) until the 1-year vesting cliff ends (L1).
+// treasury) until the 1-year vesting cliff ends (L1 + L29 / F-01).
 //
-// Per L17, it recursively unwraps nested messages and fails closed if
-// ESIStateKeeper, codec, cliff end time, or restricted addresses are missing.
+// Per L17 & L29, it recursively unwraps nested messages, decodes every address
+// into canonical raw bytes via AddressCodec (blocking uppercase ESI1... bypasses),
+// and fails closed if configuration or address decoding fails.
 type VestingPoolRestrictionDecorator struct {
 	stateKeeper *ESIStateKeeper
 	cdc         codec.Codec
@@ -84,12 +85,15 @@ func (d VestingPoolRestrictionDecorator) loadCliffEnd(ctx sdk.Context) (time.Tim
 }
 
 func (d VestingPoolRestrictionDecorator) checkVestingMsg(ctx sdk.Context, msg sdk.Msg, cliffEnd time.Time) error {
-	signers, restricted := vestingRestrictedSigners(msg)
+	addrBytesList, displayAddrs, restricted, err := vestingRestrictedSignerBytes(d.stateKeeper, msg)
+	if err != nil {
+		return err
+	}
 	if !restricted {
 		return nil
 	}
-	for _, addr := range signers {
-		blocked, err := d.stateKeeper.IsVestingRestrictedAddress(ctx, addr)
+	for i, bz := range addrBytesList {
+		blocked, err := d.stateKeeper.IsVestingRestrictedBytes(ctx, bz)
 		if err != nil {
 			return err
 		}
@@ -97,7 +101,7 @@ func (d VestingPoolRestrictionDecorator) checkVestingMsg(ctx sdk.Context, msg sd
 			return errorsmod.Wrapf(
 				sdkerrors.ErrUnauthorized,
 				"vested pool address %s cannot submit %s before cliff end (%s)",
-				addr,
+				displayAddrs[i],
 				sdk.MsgTypeURL(msg),
 				cliffEnd.Format(time.RFC3339),
 			)
@@ -106,38 +110,63 @@ func (d VestingPoolRestrictionDecorator) checkVestingMsg(ctx sdk.Context, msg sd
 	return nil
 }
 
-// vestingRestrictedSigners extracts the acting account address(es) for the 6
-// message types blocked from vested pools during the cliff (L1).
-func vestingRestrictedSigners(msg sdk.Msg) ([]string, bool) {
+// vestingRestrictedSignerBytes decodes the acting account address(es) for the 6
+// message types blocked from vested pools during the cliff into canonical raw bytes (L1 + L29).
+// Fails closed with ErrInvalidAddress on malformed, mixed-case, or wrong-prefix addresses.
+func vestingRestrictedSignerBytes(sk *ESIStateKeeper, msg sdk.Msg) ([][]byte, []string, bool, error) {
+	decodeAcc := func(addr string) ([][]byte, []string, bool, error) {
+		bz, err := sk.DecodeAddressBytes(addr)
+		if err != nil {
+			return nil, nil, true, err
+		}
+		return [][]byte{bz}, []string{addr}, true, nil
+	}
+
 	switch m := msg.(type) {
 	case *stakingtypes.MsgDelegate:
-		return []string{m.DelegatorAddress}, true
+		return decodeAcc(m.DelegatorAddress)
 	case *stakingtypes.MsgBeginRedelegate:
-		return []string{m.DelegatorAddress}, true
+		return decodeAcc(m.DelegatorAddress)
 	case *stakingtypes.MsgCreateValidator:
-		var addrs []string
+		var outBz [][]byte
+		var outStr []string
 		if m.DelegatorAddress != "" {
-			addrs = append(addrs, m.DelegatorAddress)
+			bz, err := sk.DecodeAddressBytes(m.DelegatorAddress)
+			if err != nil {
+				return nil, nil, true, err
+			}
+			outBz = append(outBz, bz)
+			outStr = append(outStr, m.DelegatorAddress)
 		}
 		if m.ValidatorAddress != "" {
-			if valBz, err := sdk.ValAddressFromBech32(m.ValidatorAddress); err == nil {
-				addrs = append(addrs, sdk.AccAddress(valBz).String())
+			valBz, err := sdk.ValAddressFromBech32(m.ValidatorAddress)
+			if err != nil {
+				return nil, nil, true, errorsmod.Wrapf(sdkerrors.ErrInvalidAddress, "invalid validator address %q: %v", m.ValidatorAddress, err)
 			}
+			outBz = append(outBz, []byte(valBz))
+			outStr = append(outStr, m.ValidatorAddress)
 		}
-		return addrs, true
+		if len(outBz) == 0 {
+			return nil, nil, true, errorsmod.Wrap(sdkerrors.ErrInvalidAddress, "MsgCreateValidator missing delegator and validator address")
+		}
+		return outBz, outStr, true, nil
 	case *govv1.MsgVote:
-		return []string{m.Voter}, true
+		return decodeAcc(m.Voter)
 	case *govv1beta1.MsgVote:
-		return []string{m.Voter}, true
+		return decodeAcc(m.Voter)
 	case *govv1.MsgVoteWeighted:
-		return []string{m.Voter}, true
+		return decodeAcc(m.Voter)
 	case *govv1beta1.MsgVoteWeighted:
-		return []string{m.Voter}, true
+		return decodeAcc(m.Voter)
 	case *govv1.MsgDeposit:
-		return []string{m.Depositor}, true
+		return decodeAcc(m.Depositor)
 	case *govv1beta1.MsgDeposit:
-		return []string{m.Depositor}, true
+		return decodeAcc(m.Depositor)
+	case *govv1.MsgSubmitProposal:
+		return decodeAcc(m.Proposer)
+	case *govv1beta1.MsgSubmitProposal:
+		return decodeAcc(m.Proposer)
 	default:
-		return nil, false
+		return nil, nil, false, nil
 	}
 }

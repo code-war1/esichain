@@ -5,6 +5,7 @@ import (
 
 	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	govv1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
 	govv1beta1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"
@@ -120,6 +121,6 @@ func TestValidatorPoolNoVoteDecorator(t *testing.T) {
 		require.ErrorContains(t, err, "validator_delegation_address is missing")
 
 		_, err = dec.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{&govv1.MsgVote{Voter: ""}}}, false, noopAnteNext)
-		require.NoError(t, err)
+		require.ErrorIs(t, err, sdkerrors.ErrInvalidAddress)
 	})
 }

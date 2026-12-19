@@ -308,7 +308,7 @@ func (app *App) registerESIStateModule() error {
 	app.ESIStateKeeper = NewESIStateKeeper(
 		runtime.NewKVStoreService(app.GetKey(ESIStateStoreKey)),
 		app.BankKeeper,
-	)
+	).WithAddressCodec(app.AuthKeeper.AddressCodec()).WithAccountKeeper(app.AuthKeeper)
 	return app.RegisterModules(NewESIStateAppModule(app.ESIStateKeeper))
 }
 

@@ -1,21 +1,28 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 
 	"cosmossdk.io/collections"
+	"cosmossdk.io/core/address"
 	"cosmossdk.io/core/appmodule"
 	corestore "cosmossdk.io/core/store"
+	errorsmod "cosmossdk.io/errors"
 	"cosmossdk.io/math"
 	"github.com/cosmos/cosmos-sdk/client"
 	"github.com/cosmos/cosmos-sdk/codec"
+	addresscodec "github.com/cosmos/cosmos-sdk/codec/address"
 	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	"github.com/cosmos/cosmos-sdk/types/module"
+	vestingtypes "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
 	gwruntime "github.com/grpc-ecosystem/grpc-gateway/runtime"
 )
 
@@ -26,6 +33,8 @@ const (
 	ESIStateStoreKey = ESIStateModuleName
 	// ESIBondDenom is the native staking and mint denomination.
 	ESIBondDenom = "uesi"
+	// ExpectedVestingPoolCount is the exact number of vested genesis pools (founder, investor-reserve, ecosystem-development, treasury).
+	ExpectedVestingPoolCount = 4
 )
 
 var (
@@ -37,11 +46,38 @@ var (
 	VestingRestrictedAddrsPrefix = collections.NewPrefix(2)
 	// ValidatorDelegationAddrPrefix is the collections prefix for the validator-delegation pool address (L2).
 	ValidatorDelegationAddrPrefix = collections.NewPrefix(3)
+
+	defaultAccAddrCodec = addresscodec.NewBech32Codec(AccountAddressPrefix)
 )
 
 // ESIStateBankKeeper is the minimal x/bank interface needed by ESIStateKeeper.
 type ESIStateBankKeeper interface {
 	GetSupply(ctx context.Context, denom string) sdk.Coin
+}
+
+// ESIStateAccountKeeper is the minimal x/auth interface needed to verify vested pool accounts at InitGenesis (L29 / F-09).
+type ESIStateAccountKeeper interface {
+	GetAccount(ctx context.Context, addr sdk.AccAddress) sdk.AccountI
+}
+
+// validateCanonicalGenesisAddress verifies that a genesis address string is strictly
+// lowercase, uses the chain's AccountAddressPrefix ("esi"), has a valid Bech32 checksum,
+// and returns its canonical raw bytes (L29 / F-09).
+func validateCanonicalGenesisAddress(addr string) ([]byte, error) {
+	if addr == "" {
+		return nil, fmt.Errorf("address cannot be empty")
+	}
+	if addr != strings.ToLower(addr) {
+		return nil, fmt.Errorf("genesis address %q must be canonical lowercase bech32", addr)
+	}
+	bz, err := defaultAccAddrCodec.StringToBytes(addr)
+	if err != nil {
+		return nil, fmt.Errorf("invalid bech32 address %q (expected prefix %q): %w", addr, AccountAddressPrefix, err)
+	}
+	if len(bz) == 0 {
+		return nil, fmt.Errorf("decoded address bytes for %q are empty", addr)
+	}
+	return bz, nil
 }
 
 // ESIStateGenesis defines the genesis state for the esistate module.
@@ -61,7 +97,7 @@ func DefaultESIStateGenesis() ESIStateGenesis {
 	}
 }
 
-// Validate performs stateless validation of ESIStateGenesis.
+// Validate performs stateless validation of ESIStateGenesis (L29 / F-09).
 func (g ESIStateGenesis) Validate() error {
 	if g.TotalEverMinted != "" && g.TotalEverMinted != "0" {
 		v, ok := math.NewIntFromString(g.TotalEverMinted)
@@ -75,38 +111,55 @@ func (g ESIStateGenesis) Validate() error {
 	if g.VestingCliffEndTime < 0 {
 		return fmt.Errorf("vesting_cliff_end_time cannot be negative: %d", g.VestingCliffEndTime)
 	}
-	seen := make(map[string]struct{}, len(g.VestingRestrictedAddresses))
+	if len(g.VestingRestrictedAddresses) > 0 && len(g.VestingRestrictedAddresses) != ExpectedVestingPoolCount {
+		return fmt.Errorf(
+			"vesting_restricted_addresses must contain exactly %d pool addresses (got %d)",
+			ExpectedVestingPoolCount,
+			len(g.VestingRestrictedAddresses),
+		)
+	}
+	seenBytes := make(map[string]struct{}, len(g.VestingRestrictedAddresses))
 	for _, addr := range g.VestingRestrictedAddresses {
-		if addr == "" {
-			return fmt.Errorf("vesting_restricted_addresses cannot contain empty address")
+		bz, err := validateCanonicalGenesisAddress(addr)
+		if err != nil {
+			return fmt.Errorf("invalid vesting_restricted_addresses entry: %w", err)
 		}
-		if _, dup := seen[addr]; dup {
+		key := string(bz)
+		if _, dup := seenBytes[key]; dup {
 			return fmt.Errorf("duplicate address in vesting_restricted_addresses: %s", addr)
 		}
-		seen[addr] = struct{}{}
+		seenBytes[key] = struct{}{}
+	}
+	if g.ValidatorDelegationAddress != "" {
+		if _, err := validateCanonicalGenesisAddress(g.ValidatorDelegationAddress); err != nil {
+			return fmt.Errorf("invalid validator_delegation_address: %w", err)
+		}
 	}
 	return nil
 }
 
 // ESIStateKeeper manages ESI Chain's typed chain-level state in its own KVStore.
 type ESIStateKeeper struct {
-	Schema                 collections.Schema
-	TotalEverMinted        collections.Item[math.Int]
-	VestingCliffEndTime    collections.Item[int64]
+	Schema                  collections.Schema
+	TotalEverMinted         collections.Item[math.Int]
+	VestingCliffEndTime     collections.Item[int64]
 	VestingRestrictedAddrs  collections.KeySet[string]
 	ValidatorDelegationAddr collections.Item[string]
 	bankKeeper              ESIStateBankKeeper
+	accountKeeper           ESIStateAccountKeeper
+	addrCodec               address.Codec
 }
 
 // NewESIStateKeeper constructs an ESIStateKeeper backed by a dedicated KVStore.
 func NewESIStateKeeper(storeService corestore.KVStoreService, bankKeeper ESIStateBankKeeper) *ESIStateKeeper {
 	sb := collections.NewSchemaBuilder(storeService)
 	k := &ESIStateKeeper{
-		TotalEverMinted:        collections.NewItem(sb, TotalEverMintedPrefix, "total_ever_minted", sdk.IntValue),
-		VestingCliffEndTime:    collections.NewItem(sb, VestingCliffEndTimePrefix, "vesting_cliff_end_time", collections.Int64Value),
+		TotalEverMinted:         collections.NewItem(sb, TotalEverMintedPrefix, "total_ever_minted", sdk.IntValue),
+		VestingCliffEndTime:     collections.NewItem(sb, VestingCliffEndTimePrefix, "vesting_cliff_end_time", collections.Int64Value),
 		VestingRestrictedAddrs:  collections.NewKeySet(sb, VestingRestrictedAddrsPrefix, "vesting_restricted_addrs", collections.StringKey),
 		ValidatorDelegationAddr: collections.NewItem(sb, ValidatorDelegationAddrPrefix, "validator_delegation_addr", collections.StringValue),
 		bankKeeper:              bankKeeper,
+		addrCodec:               defaultAccAddrCodec,
 	}
 	schema, err := sb.Build()
 	if err != nil {
@@ -114,6 +167,44 @@ func NewESIStateKeeper(storeService corestore.KVStoreService, bankKeeper ESIStat
 	}
 	k.Schema = schema
 	return k
+}
+
+// WithAddressCodec sets the app's canonical address.Codec used for Bech32 byte decoding (L29 / F-01).
+func (k *ESIStateKeeper) WithAddressCodec(cdc address.Codec) *ESIStateKeeper {
+	if cdc != nil {
+		k.addrCodec = cdc
+	}
+	return k
+}
+
+// WithAccountKeeper sets the x/auth account keeper used to verify PeriodicVestingAccounts at InitGenesis (L29 / F-09).
+func (k *ESIStateKeeper) WithAccountKeeper(ak ESIStateAccountKeeper) *ESIStateKeeper {
+	k.accountKeeper = ak
+	return k
+}
+
+func (k *ESIStateKeeper) addressCodec() address.Codec {
+	if k.addrCodec != nil {
+		return k.addrCodec
+	}
+	return defaultAccAddrCodec
+}
+
+// DecodeAddressBytes decodes a Bech32 account address string (including uppercase
+// ESI1... variants accepted by Cosmos SDK) into canonical raw address bytes (L29 / F-01).
+// Returns ErrInvalidAddress if the string is empty, malformed, mixed-case, or has the wrong prefix.
+func (k *ESIStateKeeper) DecodeAddressBytes(addr string) ([]byte, error) {
+	if addr == "" {
+		return nil, errorsmod.Wrap(sdkerrors.ErrInvalidAddress, "empty address")
+	}
+	bz, err := k.addressCodec().StringToBytes(addr)
+	if err != nil {
+		return nil, errorsmod.Wrapf(sdkerrors.ErrInvalidAddress, "invalid account address %q: %v", addr, err)
+	}
+	if len(bz) == 0 {
+		return nil, errorsmod.Wrapf(sdkerrors.ErrInvalidAddress, "decoded address %q is empty", addr)
+	}
+	return bz, nil
 }
 
 // GetTotalEverMinted returns the persisted cumulative uesi ever minted.
@@ -172,24 +263,58 @@ func (k *ESIStateKeeper) GetValidatorDelegationAddress(ctx context.Context) (str
 	return v, true, nil
 }
 
-// IsValidatorDelegationAddress reports whether addr is the validator-delegation pool address (L2).
+// IsValidatorDelegationAddress reports whether addr decodes to the same raw bytes
+// as the validator-delegation pool address (L2 + L29 / F-01).
+// Fails closed with ErrInvalidAddress if addr cannot be decoded with the app's address codec.
 func (k *ESIStateKeeper) IsValidatorDelegationAddress(ctx context.Context, addr string) (bool, error) {
-	if addr == "" {
-		return false, nil
+	candBz, err := k.DecodeAddressBytes(addr)
+	if err != nil {
+		return false, err
 	}
 	poolAddr, found, err := k.GetValidatorDelegationAddress(ctx)
 	if err != nil || !found || poolAddr == "" {
 		return false, err
 	}
-	return addr == poolAddr, nil
+	poolBz, err := k.DecodeAddressBytes(poolAddr)
+	if err != nil {
+		return false, errorsmod.Wrapf(sdkerrors.ErrLogic, "stored validator_delegation_address invalid: %v", err)
+	}
+	return bytes.Equal(candBz, poolBz), nil
 }
 
-// IsVestingRestrictedAddress reports whether addr is one of the vested pools restricted until cliff end.
+// IsVestingRestrictedAddress reports whether addr decodes to the same raw bytes
+// as any vested pool address restricted until cliff end (L1 + L29 / F-01).
+// Fails closed with ErrInvalidAddress if addr cannot be decoded with the app's address codec.
 func (k *ESIStateKeeper) IsVestingRestrictedAddress(ctx context.Context, addr string) (bool, error) {
-	if addr == "" {
-		return false, nil
+	candBz, err := k.DecodeAddressBytes(addr)
+	if err != nil {
+		return false, err
 	}
-	return k.VestingRestrictedAddrs.Has(ctx, addr)
+	return k.IsVestingRestrictedBytes(ctx, candBz)
+}
+
+// IsVestingRestrictedBytes reports whether raw address bytes match any stored
+// vesting-restricted pool address (L1 + L29 / F-01).
+func (k *ESIStateKeeper) IsVestingRestrictedBytes(ctx context.Context, candBz []byte) (bool, error) {
+	if len(candBz) == 0 {
+		return false, errorsmod.Wrap(sdkerrors.ErrInvalidAddress, "empty address bytes")
+	}
+	matched := false
+	err := k.VestingRestrictedAddrs.Walk(ctx, nil, func(stored string) (bool, error) {
+		storedBz, decErr := k.DecodeAddressBytes(stored)
+		if decErr != nil {
+			return false, errorsmod.Wrapf(sdkerrors.ErrLogic, "stored vesting_restricted_address %q invalid: %v", stored, decErr)
+		}
+		if bytes.Equal(candBz, storedBz) {
+			matched = true
+			return true, nil
+		}
+		return false, nil
+	})
+	if err != nil {
+		return false, err
+	}
+	return matched, nil
 }
 
 // HasVestingRestrictedAddresses reports whether at least one vesting-restricted
@@ -241,6 +366,19 @@ func (k *ESIStateKeeper) InitGenesis(ctx sdk.Context, gen ESIStateGenesis) error
 		}
 	}
 	for _, addr := range gen.VestingRestrictedAddresses {
+		bz, err := validateCanonicalGenesisAddress(addr)
+		if err != nil {
+			return err
+		}
+		if k.accountKeeper != nil {
+			acc := k.accountKeeper.GetAccount(ctx, sdk.AccAddress(bz))
+			if acc == nil {
+				return fmt.Errorf("vesting_restricted_address %s not found in x/auth genesis accounts", addr)
+			}
+			if _, ok := acc.(*vestingtypes.PeriodicVestingAccount); !ok {
+				return fmt.Errorf("vesting_restricted_address %s must be a PeriodicVestingAccount (got %T)", addr, acc)
+			}
+		}
 		if err := k.VestingRestrictedAddrs.Set(ctx, addr); err != nil {
 			return err
 		}
