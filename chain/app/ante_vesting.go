@@ -162,6 +162,10 @@ func vestingRestrictedSignerBytes(sk *ESIStateKeeper, msg sdk.Msg) ([][]byte, []
 		return decodeAcc(m.Depositor)
 	case *govv1beta1.MsgDeposit:
 		return decodeAcc(m.Depositor)
+	case *govv1.MsgSubmitProposal:
+		return decodeAcc(m.Proposer)
+	case *govv1beta1.MsgSubmitProposal:
+		return decodeAcc(m.Proposer)
 	default:
 		return nil, nil, false, nil
 	}

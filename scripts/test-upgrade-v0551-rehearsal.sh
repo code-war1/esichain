@@ -188,7 +188,26 @@ PY
     --chain-id "$CHAIN_ID" --node "$RPC_URL" > "$TMPDIR/l29-upper-signed.json"
   out=$("$bin" tx broadcast "$TMPDIR/l29-upper-signed.json" \
     --node "$RPC_URL" --broadcast-mode sync --output json 2>&1 || true)
-  echo "$out" | grep -qi "before cliff end" || { echo "FAIL ($label L29 uppercase ESI1...): expected 'before cliff end', got: $out" >&2; exit 1; }
+  echo "$out" | grep -qi "before cliff end" || { echo "FAIL ($label L29 uppercase ESI1... MsgDelegate): expected 'before cliff end', got: $out" >&2; exit 1; }
+
+  # Item 15 / L29: also prove an UPPERCASE bech32 (ESI1...) MsgVote from founder vesting pool is refused live
+  "$bin" tx gov vote 1 yes \
+    --from founder --keyring-backend test --home "$KR" \
+    --chain-id "$CHAIN_ID" --node "$RPC_URL" \
+    --gas 200000 --fees 2000uesi --generate-only > "$TMPDIR/l29-upper-vote-unsigned.json"
+  python3 - "$TMPDIR/l29-upper-vote-unsigned.json" "$FOUNDER_ADDR" "$UPPER_FOUNDER_ADDR" <<'PY'
+import sys
+p, lower_a, upper_a = sys.argv[1:4]
+txt = open(p, encoding="utf-8").read()
+assert lower_a in txt, "founder address not found in unsigned MsgVote"
+open(p, "w", encoding="utf-8").write(txt.replace(lower_a, upper_a))
+PY
+  "$bin" tx sign "$TMPDIR/l29-upper-vote-unsigned.json" \
+    --from founder --keyring-backend test --home "$KR" \
+    --chain-id "$CHAIN_ID" --node "$RPC_URL" > "$TMPDIR/l29-upper-vote-signed.json"
+  out=$("$bin" tx broadcast "$TMPDIR/l29-upper-vote-signed.json" \
+    --node "$RPC_URL" --broadcast-mode sync --output json 2>&1 || true)
+  echo "$out" | grep -qi "before cliff end" || { echo "FAIL ($label L29 uppercase ESI1... MsgVote): expected 'before cliff end', got: $out" >&2; exit 1; }
   fi
 
   "$bin" tx gov vote 1 yes --from "$VALDEL_ADDR"     --generate-only --chain-id "$CHAIN_ID" --node "$RPC_URL"     --gas 200000 --fees 2000uesi > "$TMPDIR/l2-unsigned.json"

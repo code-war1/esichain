@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -101,6 +102,7 @@ func TestVestingPoolRestrictionDecorator_AllBlockedMessagesBeforeCliff(t *testin
 	t.Run("nested_blocked_msg_inside_gov_proposal_rejected_L17", func(t *testing.T) {
 		ctx := env.ctx.WithBlockTime(beforeCliff)
 		nested := &govv1.MsgSubmitProposal{
+			Proposer: normalAcc,
 			Messages: []*codectypes.Any{
 				mustPackAny(t, &stakingtypes.MsgDelegate{DelegatorAddress: founderAcc, ValidatorAddress: normalVal}),
 			},
@@ -228,4 +230,64 @@ func TestVestingPoolRestrictionDecorator_FailClosedAndEdgeCases(t *testing.T) {
 		require.Error(t, ESIStateGenesis{VestingRestrictedAddresses: []string{""}}.Validate())
 		require.Error(t, ESIStateGenesis{VestingRestrictedAddresses: []string{founderAcc, founderAcc}}.Validate())
 	})
+}
+
+// TestL29_VestingBlocksMsgSubmitProposal verifies Item 15:
+// Both gov/v1 and gov/v1beta1 MsgSubmitProposal from a vested pool (lowercase,
+// uppercase ESI1..., mixed-case, wrong-prefix) are refused before the cliff
+// using decoded address byte comparison, and allowed after the cliff.
+func TestL29_VestingBlocksMsgSubmitProposal(t *testing.T) {
+	cdc := newTestAnteCodec(t)
+	founderAcc, _ := makeTestAddr(0x11)
+	investorAcc, _ := makeTestAddr(0x22)
+	ecoAcc, _ := makeTestAddr(0x33)
+	treasuryAcc, _ := makeTestAddr(0x44)
+	valDelAcc, _ := makeTestAddr(0x55)
+	normalAcc, _ := makeTestAddr(0x99)
+
+	cliffEnd := time.Date(2027, 12, 19, 0, 0, 0, 0, time.UTC)
+	beforeCliff := cliffEnd.Add(-1 * time.Hour)
+	afterCliff := cliffEnd.Add(1 * time.Hour)
+
+	env := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
+	require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{
+		TotalEverMinted:            testESI(1_200_000_000).String(),
+		VestingCliffEndTime:        cliffEnd.Unix(),
+		VestingRestrictedAddresses: []string{founderAcc, investorAcc, ecoAcc, treasuryAcc},
+		ValidatorDelegationAddress: valDelAcc,
+	}))
+	dec := NewVestingPoolRestrictionDecorator(env.stateKeeper, cdc)
+
+	founderUpper := strings.ToUpper(founderAcc)
+	founderMixed := "Esi" + founderAcc[3:]
+	wrongPrefix := "cosmos1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqnrql8a"
+
+	ctxBefore := env.ctx.WithBlockTime(beforeCliff)
+	for _, tc := range []struct {
+		name string
+		msg  sdk.Msg
+	}{
+		{"v1_lower", &govv1.MsgSubmitProposal{Proposer: founderAcc}},
+		{"v1_upper", &govv1.MsgSubmitProposal{Proposer: founderUpper}},
+		{"v1_mixed", &govv1.MsgSubmitProposal{Proposer: founderMixed}},
+		{"v1_wrong_prefix", &govv1.MsgSubmitProposal{Proposer: wrongPrefix}},
+		{"v1beta1_lower", &govv1beta1.MsgSubmitProposal{Proposer: founderAcc}},
+		{"v1beta1_upper", &govv1beta1.MsgSubmitProposal{Proposer: founderUpper}},
+		{"v1beta1_mixed", &govv1beta1.MsgSubmitProposal{Proposer: founderMixed}},
+		{"v1beta1_wrong_prefix", &govv1beta1.MsgSubmitProposal{Proposer: wrongPrefix}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := dec.AnteHandle(ctxBefore, mockTx{msgs: []sdk.Msg{tc.msg}}, false, noopAnteNext)
+			require.Error(t, err, "expected %s to be refused before cliff", tc.name)
+		})
+	}
+
+	// Non-restricted account allowed before cliff
+	_, err := dec.AnteHandle(ctxBefore, mockTx{msgs: []sdk.Msg{&govv1.MsgSubmitProposal{Proposer: normalAcc}}}, false, noopAnteNext)
+	require.NoError(t, err)
+
+	// Vested pool allowed after cliff
+	ctxAfter := env.ctx.WithBlockTime(afterCliff)
+	_, err = dec.AnteHandle(ctxAfter, mockTx{msgs: []sdk.Msg{&govv1.MsgSubmitProposal{Proposer: founderAcc}}}, false, noopAnteNext)
+	require.NoError(t, err)
 }
