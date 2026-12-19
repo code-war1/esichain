@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "description": "Reviewed allowlist of known upstream transitive Cosmos SDK / ibc-go govulncheck advisories not reachable in ESI Chain (L16).",
+  "allowlist": [
+    {
+      "id": "GO-2026-4314",
+      "module": "github.com/ethereum/go-ethereum",
+      "reason": "Upstream go-ethereum P2P DoS; ESI Chain runs CometBFT consensus and never starts Ethereum devp2p (only common/abi types are pulled transitively by ibc-go/Cosmos SDK).",
+      "reviewed_date": "2026-12-19"
+    },
+    {
+      "id": "GO-2026-4315",
+      "module": "github.com/ethereum/go-ethereum",
+      "reason": "Upstream go-ethereum P2P DoS; ESI Chain never runs Ethereum P2P networking and only links go-ethereum types transitively via Cosmos SDK / ibc-go.",
+      "reviewed_date": "2026-12-19"
+    },
+    {
+      "id": "GO-2026-4508",
+      "module": "github.com/ethereum/go-ethereum",
+      "reason": "Upstream go-ethereum P2P DoS; ESI Chain has no Ethereum P2P listener and only inherits common/abi helpers transitively via ibc-go.",
+      "reviewed_date": "2026-12-19"
+    },
+    {
+      "id": "GO-2026-5058",
+      "module": "github.com/hashicorp/go-getter",
+      "reason": "Transitive Cosmos SDK/x/upgrade helper; ESI Chain does not run Cosmovisor auto-download or fetch untrusted remote URLs via go-getter during node execution.",
+      "reviewed_date": "2026-12-19"
+    },
+    {
+      "id": "GO-2026-5932",
+      "module": "golang.org/x/crypto/openpgp",
+      "reason": "Transitive Cosmos SDK keyring armor utility; ESI Chain consensus and validator signing do not use openpgp key encryption.",
+      "reviewed_date": "2026-12-19"
+    }
+  ]
+}
