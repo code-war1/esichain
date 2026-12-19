@@ -43,6 +43,8 @@ jobs:
         run: gosec ./chain/...
       - name: Vulnerability scan (govulncheck with reviewed allowlist)
         run: python3 scripts/check-govulncheck.py
+      - name: Verify 4-validator Stage 2 genesis & tokenomics (L22)
+        run: ./node/stage2/init-stage2-genesis.sh
       - name: Cross-compile arm64 (Raspberry Pi)
         run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o build/esichaind-linux-arm64 ./chain/cmd/esichaind
 

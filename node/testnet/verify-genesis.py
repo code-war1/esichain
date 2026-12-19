@@ -56,6 +56,7 @@ def main():
     ap.add_argument("data_dir", help="Testnet data directory (contains genesis.json, addresses.json, keyring-home)")
     ap.add_argument("--bin", dest="binary", default="", help="Path to esichaind binary (for multisig keyring check)")
     ap.add_argument("--profile", default="testnet", help="Parameter profile name under node/profiles/ (default: testnet)")
+    ap.add_argument("--expected-validators", type=int, default=0, help="If > 0, assert exact number of genesis gentxs (e.g. 4 for Stage 2)")
     args = ap.parse_args()
 
     gen_path = os.path.join(args.data_dir, "genesis.json")
@@ -209,7 +210,14 @@ def main():
             if int(pk.get("threshold", 0)) != exp_thresh or len(pk.get("public_keys", [])) != exp_n:
                 fail(f"key {name} multisig mismatch: threshold={pk.get('threshold')}, keys={len(pk.get('public_keys', []))}")
 
+    # 5b. Check exact genesis validator gentx count when requested (L22)
+    gen_txs = g["app_state"].get("genutil", {}).get("gen_txs", [])
+    if args.expected_validators > 0 and len(gen_txs) != args.expected_validators:
+        fail(f"genutil.gen_txs count mismatch: actual={len(gen_txs)}, expected={args.expected_validators}")
+
     print("PASS: genesis supply = 1,200,000,000 ESI (1,200,000,000,000,000 uesi), 0 unassigned")
+    if args.expected_validators > 0:
+        print(f"PASS: genutil.gen_txs count = {len(gen_txs)} validators verified")
     print(f"PASS: 7 buckets exact match; {len(EXPECTED_VESTED)} PeriodicVestingAccounts verified (12m cliff + 36m monthly)")
     print(f"PASS: profile '{args.profile}' verified (unbonding={prof['staking']['unbonding_time']}, signed_blocks_window={prof['slashing']['signed_blocks_window']}, voting_period={prof['gov']['voting_period']})")
     # 6. Explicit Treasury Option B (L4) verification: 3-of-5 multisig (treasury-signer-1..5) + 240M ESI PeriodicVestingAccount
