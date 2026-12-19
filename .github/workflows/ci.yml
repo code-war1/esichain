@@ -39,122 +39,12 @@ jobs:
         run: |
           for seed in 1 2 4 6; do
             echo "=== Simulation seed=$seed (50 blocks) ==="
-            out=$(go test -mod=readonly -v ./chain/app -run '^TestFullAppSimulation
-      - name: Install security scanners
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
-          go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
-      - name: Static security analysis (gosec)
-        run: gosec ./chain/...
-      - name: Vulnerability scan (govulncheck with reviewed allowlist)
-        run: python3 scripts/check-govulncheck.py
-      - name: Cross-compile arm64 (Raspberry Pi)
-        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o build/esichaind-linux-arm64 ./chain/cmd/esichaind
-
-  scripts:
-    name: Check shell scripts
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Syntax check
-        run: |
-          for f in node/testnet/*.sh node/home-node/*.sh node/stage2/*.sh scripts/*.sh; do
-            bash -n "$f"
-          done
-      - name: Python syntax check
-        run: python3 -m py_compile node/scripts/set-config.py node/home-node/status.py node/testnet/verify-genesis.py scripts/check-govulncheck.py
-
-  apps:
-    name: Check the Node apps
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - name: Syntax check and unit tests
-        run: |
-          node --check apps/faucet/faucet.mjs
-          node --test apps/faucet/faucet.test.mjs
-
-  upgrade-v055:
-    name: Automated live x/upgrade tests (L18 & L20)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.27.5'
-          cache-dependency-path: go.sum
-      - name: Build v0.55 binary
-        run: go build -o build/esichaind ./chain/cmd/esichaind
-      - name: Run live v0.53 -> v0.55 upgrade test (L18)
-        run: ./scripts/test-upgrade-v055.sh
-      - name: Run live v0.55.1-rehearsal upgrade test (L20)
-        run: ./scripts/test-upgrade-v0551-rehearsal.sh
- -Enabled=true -NumBlocks=50 -BlockSize=20 -Commit=true -Seed="$seed")
+            out=$(go test -mod=readonly -v ./chain/app -run '^TestFullAppSimulation$' -Enabled=true -NumBlocks=50 -BlockSize=20 -Commit=true -Seed="$seed")
             echo "$out" | tail -n 25
             echo "$out" | grep -q -- "--- PASS: TestFullAppSimulation" || { echo "ERROR: TestFullAppSimulation did not PASS for seed=$seed" >&2; exit 1; }
           done
           echo "=== Simulation seed=11 (genesis supply cap regression check) ==="
-          out11=$(go test -mod=readonly -v ./chain/app -run '^TestFullAppSimulation
-      - name: Install security scanners
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
-          go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
-      - name: Static security analysis (gosec)
-        run: gosec ./chain/...
-      - name: Vulnerability scan (govulncheck with reviewed allowlist)
-        run: python3 scripts/check-govulncheck.py
-      - name: Cross-compile arm64 (Raspberry Pi)
-        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o build/esichaind-linux-arm64 ./chain/cmd/esichaind
-
-  scripts:
-    name: Check shell scripts
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Syntax check
-        run: |
-          for f in node/testnet/*.sh node/home-node/*.sh node/stage2/*.sh scripts/*.sh; do
-            bash -n "$f"
-          done
-      - name: Python syntax check
-        run: python3 -m py_compile node/scripts/set-config.py node/home-node/status.py node/testnet/verify-genesis.py scripts/check-govulncheck.py
-
-  apps:
-    name: Check the Node apps
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-      - name: Syntax check and unit tests
-        run: |
-          node --check apps/faucet/faucet.mjs
-          node --test apps/faucet/faucet.test.mjs
-
-  upgrade-v055:
-    name: Automated live x/upgrade tests (L18 & L20)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.27.5'
-          cache-dependency-path: go.sum
-      - name: Build v0.55 binary
-        run: go build -o build/esichaind ./chain/cmd/esichaind
-      - name: Run live v0.53 -> v0.55 upgrade test (L18)
-        run: ./scripts/test-upgrade-v055.sh
-      - name: Run live v0.55.1-rehearsal upgrade test (L20)
-        run: ./scripts/test-upgrade-v0551-rehearsal.sh
- -Enabled=true -NumBlocks=50 -BlockSize=20 -Commit=true -Seed=11)
+          out11=$(go test -mod=readonly -v ./chain/app -run '^TestFullAppSimulation$' -Enabled=true -NumBlocks=50 -BlockSize=20 -Commit=true -Seed=11)
           echo "$out11" | tail -n 25
           if echo "$out11" | grep -q "skipping application simulation"; then
             echo "ERROR: TestFullAppSimulation was skipped for seed=11" >&2
