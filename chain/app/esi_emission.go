@@ -1,20 +1,20 @@
 package app
 
-// ESI "Bitcoin-style" capped emission (L3: tracks total EVER minted in chain state).
+// ESI "Bitcoin-style" capped emission (L3 + L15: tracks total EVER minted in
+// the dedicated typed esistate KVStore, included in genesis export/import).
 //
 // Hard cap: 1,500,000,000 ESI (1.5e15 uesi) EVER minted.
 // Genesis mints 80% (1.2B ESI). The remaining 20% (300M ESI) is emitted block by
 // block as staking rewards at EmissionRatePerYear (12.5%) of the unminted remainder.
 //
-// Because total_ever_minted is persisted in the x/mint KVStore and only ever
-// increases by newly minted coins, burned ESI is permanently removed from supply
-// and can never be re-minted.
+// Because total_ever_minted is persisted in the typed esistate collections.Item
+// and exported/imported with genesis, burned ESI is permanently removed from
+// supply and can never be re-minted — even across an export-and-restart.
 
 import (
 	"fmt"
 
 	"cosmossdk.io/math"
-	storetypes "cosmossdk.io/store/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	mintkeeper "github.com/cosmos/cosmos-sdk/x/mint/keeper"
 )
@@ -22,48 +22,27 @@ import (
 var (
 	MaxSupplyUesi       = math.NewInt(1_500_000_000_000_000)
 	EmissionRatePerYear = math.LegacyNewDecWithPrec(125, 3) // 12.5% of the unminted remainder per year
-
-	// TotalEverMintedKey stores the cumulative uesi ever minted in the x/mint KVStore.
-	// Prefix byte 0xE5 is disjoint from Cosmos SDK x/mint collections prefixes (0x00 MinterKey, 0x01 ParamsKey).
-	TotalEverMintedKey = []byte{0xE5, 't', 'o', 't', 'a', 'l', '_', 'e', 'v', 'e', 'r', '_', 'm', 'i', 'n', 't', 'e', 'd'}
 )
 
-// GetTotalEverMinted reads the persisted cumulative minted uesi from the mint KVStore.
-func GetTotalEverMinted(ctx sdk.Context, storeKey storetypes.StoreKey) (math.Int, bool, error) {
-	bz := ctx.KVStore(storeKey).Get(TotalEverMintedKey)
-	if len(bz) == 0 {
-		return math.ZeroInt(), false, nil
-	}
-	v, ok := math.NewIntFromString(string(bz))
-	if !ok || v.IsNegative() {
-		return math.ZeroInt(), false, fmt.Errorf("invalid persisted total_ever_minted: %q", string(bz))
-	}
-	return v, true, nil
-}
-
-// SetTotalEverMinted persists the cumulative minted uesi to the mint KVStore.
-func SetTotalEverMinted(ctx sdk.Context, storeKey storetypes.StoreKey, total math.Int) {
-	ctx.KVStore(storeKey).Set(TotalEverMintedKey, []byte(total.String()))
-}
-
-// loadOrInitTotalEverMinted returns the persisted total_ever_minted, initializing it
-// on block 1 BeginBlocker (before any block-1 user transaction can burn tokens) to
-// the exact genesis staking-denom supply.
-func loadOrInitTotalEverMinted(ctx sdk.Context, storeKey storetypes.StoreKey, currentSupply math.Int) (math.Int, error) {
-	everMinted, found, err := GetTotalEverMinted(ctx, storeKey)
+// loadOrInitTotalEverMinted returns the persisted total_ever_minted from
+// ESIStateKeeper, initializing it to currentSupply if unset.
+func loadOrInitTotalEverMinted(ctx sdk.Context, stateKeeper *ESIStateKeeper, currentSupply math.Int) (math.Int, error) {
+	everMinted, found, err := stateKeeper.GetTotalEverMinted(ctx)
 	if err != nil {
 		return math.ZeroInt(), err
 	}
 	if !found {
+		if err := stateKeeper.SetTotalEverMinted(ctx, currentSupply); err != nil {
+			return math.ZeroInt(), err
+		}
 		everMinted = currentSupply
-		SetTotalEverMinted(ctx, storeKey, everMinted)
 	}
 	return everMinted, nil
 }
 
 // ESICappedMintFn returns the x/mint BeginBlocker MintFn enforcing the 1.5B ESI
-// total-ever-minted hard cap.
-func ESICappedMintFn(storeKeyGetter func() storetypes.StoreKey) mintkeeper.MintFn {
+// total-ever-minted hard cap using the typed esistate store.
+func ESICappedMintFn(stateKeeperGetter func() *ESIStateKeeper) mintkeeper.MintFn {
 	return func(ctx sdk.Context, k *mintkeeper.Keeper) error {
 		minter, err := k.Minter.Get(ctx)
 		if err != nil {
@@ -77,11 +56,11 @@ func ESICappedMintFn(storeKeyGetter func() storetypes.StoreKey) mintkeeper.MintF
 		if err != nil {
 			return err
 		}
-		storeKey := storeKeyGetter()
-		if storeKey == nil {
-			return fmt.Errorf("mint store key is nil")
+		stateKeeper := stateKeeperGetter()
+		if stateKeeper == nil {
+			return fmt.Errorf("esistate keeper is nil")
 		}
-		everMinted, err := loadOrInitTotalEverMinted(ctx, storeKey, supply)
+		everMinted, err := loadOrInitTotalEverMinted(ctx, stateKeeper, supply)
 		if err != nil {
 			return err
 		}
@@ -114,10 +93,9 @@ func ESICappedMintFn(storeKeyGetter func() storetypes.StoreKey) mintkeeper.MintF
 		if err := k.MintCoins(ctx, coins); err != nil {
 			return err
 		}
-		if err := k.AddCollectedFees(ctx, coins); err != nil {
+		if err := stateKeeper.SetTotalEverMinted(ctx, everMinted.Add(amt)); err != nil {
 			return err
 		}
-		SetTotalEverMinted(ctx, storeKey, everMinted.Add(amt))
-		return nil
+		return k.AddCollectedFees(ctx, coins)
 	}
 }

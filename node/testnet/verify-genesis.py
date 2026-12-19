@@ -177,6 +177,13 @@ def main():
         if gov_params.get(k) != expected_v:
             fail(f"gov.params.{k} mismatch: actual={gov_params.get(k)}, expected={expected_v}")
 
+    # 4b. Check esistate.total_ever_minted (L15)
+    esistate = g["app_state"].get("esistate")
+    if not isinstance(esistate, dict):
+        fail("missing app_state.esistate in genesis.json")
+    if str(esistate.get("total_ever_minted")) != str(EXPECTED_GENESIS_UESI):
+        fail(f"esistate.total_ever_minted mismatch: actual={esistate.get('total_ever_minted')}, expected={EXPECTED_GENESIS_UESI}")
+
     # 5. Check multisig keyring thresholds if binary provided
     if args.binary and os.path.isdir(kr_path):
         for name, (exp_thresh, exp_n) in EXPECTED_MULTISIG.items():

@@ -125,6 +125,7 @@ var (
 						// ibc modules
 						ibcexported.ModuleName,
 						ibctransfertypes.ModuleName,
+						ESIStateModuleName,
 					},
 				}),
 			},

@@ -212,6 +212,10 @@ s["gov"]["params"]["min_deposit"] = [{"denom": "uesi", "amount": gov_cfg["min_de
 s["gov"]["params"]["expedited_min_deposit"] = [{"denom": "uesi", "amount": gov_cfg["expedited_min_deposit_uesi"]}]
 s["gov"]["params"]["expedited_voting_period"] = gov_cfg["expedited_voting_period"]
 
+s["esistate"] = {
+    "total_ever_minted": str(total_esi * 1_000_000),
+}
+
 s["bank"]["denom_metadata"] = [
     {
         "description": "ESI Chain native coin",

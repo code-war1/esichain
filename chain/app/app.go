@@ -34,7 +34,6 @@ import (
 	genutiltypes "github.com/cosmos/cosmos-sdk/x/genutil/types"
 	govkeeper "github.com/cosmos/cosmos-sdk/x/gov/keeper"
 	mintkeeper "github.com/cosmos/cosmos-sdk/x/mint/keeper"
-	minttypes "github.com/cosmos/cosmos-sdk/x/mint/types"
 	paramskeeper "github.com/cosmos/cosmos-sdk/x/params/keeper"
 	paramstypes "github.com/cosmos/cosmos-sdk/x/params/types"
 	slashingkeeper "github.com/cosmos/cosmos-sdk/x/slashing/keeper"
@@ -85,6 +84,7 @@ type App struct {
 	UpgradeKeeper         *upgradekeeper.Keeper
 	ConsensusParamsKeeper consensuskeeper.Keeper
 	ParamsKeeper          paramskeeper.Keeper
+	ESIStateKeeper        *ESIStateKeeper
 
 	// ibc keepers
 	IBCKeeper           *ibckeeper.Keeper
@@ -141,8 +141,8 @@ func New(
 				// Passing the getter, the app IBC Keeper will always be accessible.
 				// This needs to be removed after IBC supports App Wiring.
 				app.GetIBCKeeper,
-				// ESI: capped, decaying emission tracking total ever minted in x/mint KVStore (see esi_emission.go)
-				ESICappedMintFn(func() storetypes.StoreKey { return app.GetKey(minttypes.StoreKey) }),
+				// ESI: capped, decaying emission tracking total ever minted in typed esistate KVStore (see esi_emission.go, esi_state.go)
+				ESICappedMintFn(func() *ESIStateKeeper { return app.ESIStateKeeper }),
 
 				// here alternative options can be supplied to the DI container.
 				// those options can be used f.e to override the default behavior of some modules.
@@ -184,6 +184,11 @@ func New(
 
 	// register legacy modules
 	if err := app.registerIBCModules(appOpts); err != nil {
+		panic(err)
+	}
+
+	// register ESI Chain persistent state module (typed collections + genesis export/import)
+	if err := app.registerESIStateModule(); err != nil {
 		panic(err)
 	}
 
@@ -295,4 +300,16 @@ func BlockedAddresses() map[string]bool {
 	}
 
 	return result
+}
+
+// registerESIStateModule registers the dedicated esistate KVStore and module.
+func (app *App) registerESIStateModule() error {
+	if err := app.RegisterStores(storetypes.NewKVStoreKey(ESIStateStoreKey)); err != nil {
+		return err
+	}
+	app.ESIStateKeeper = NewESIStateKeeper(
+		runtime.NewKVStoreService(app.GetKey(ESIStateStoreKey)),
+		app.BankKeeper,
+	)
+	return app.RegisterModules(NewESIStateAppModule(app.ESIStateKeeper))
 }
