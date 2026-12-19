@@ -17,8 +17,8 @@ jobs:
       run:
         working-directory: .
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.27.5'
           cache-dependency-path: go.sum
@@ -35,6 +35,21 @@ jobs:
         run: |
           go test -mod=readonly -race -coverprofile=coverage.out -count=1 -timeout 30m ./...
           go tool cover -func=coverage.out
+      - name: Run short app simulation (L35)
+        run: |
+          for seed in 1 2 4 6; do
+            echo "=== Simulation seed=$seed (50 blocks) ==="
+            out=$(go test -mod=readonly -v ./chain/app -run '^TestFullAppSimulation$' -Enabled=true -NumBlocks=50 -BlockSize=20 -Commit=true -Seed="$seed")
+            echo "$out" | tail -n 25
+            echo "$out" | grep -q -- "--- PASS: TestFullAppSimulation" || { echo "ERROR: TestFullAppSimulation did not PASS for seed=$seed" >&2; exit 1; }
+          done
+          echo "=== Simulation seed=11 (genesis supply cap regression check) ==="
+          out11=$(go test -mod=readonly -v ./chain/app -run '^TestFullAppSimulation$' -Enabled=true -NumBlocks=50 -BlockSize=20 -Commit=true -Seed=11)
+          echo "$out11" | tail -n 25
+          if echo "$out11" | grep -q "skipping application simulation"; then
+            echo "ERROR: TestFullAppSimulation was skipped for seed=11" >&2
+            exit 1
+          fi
       - name: Install security scanners
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
@@ -43,6 +58,12 @@ jobs:
         run: gosec ./chain/...
       - name: Vulnerability scan (govulncheck with reviewed allowlist)
         run: python3 scripts/check-govulncheck.py
+      - name: Verify Stage 2 validator & sentry config hardening (L21)
+        run: |
+          python3 -m pip install --quiet tomlkit==0.13.2
+          ./scripts/test-stage2-setup-config.sh
+      - name: Verify 4-validator Stage 2 genesis & tokenomics (L22)
+        run: ./node/stage2/init-stage2-genesis.sh
       - name: Cross-compile arm64 (Raspberry Pi)
         run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o build/esichaind-linux-arm64 ./chain/cmd/esichaind
 
@@ -50,21 +71,25 @@ jobs:
     name: Check shell scripts
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Syntax check
         run: |
           for f in node/testnet/*.sh node/home-node/*.sh node/stage2/*.sh scripts/*.sh; do
             bash -n "$f"
           done
-      - name: Python syntax check
-        run: python3 -m py_compile node/scripts/set-config.py node/home-node/status.py node/testnet/verify-genesis.py scripts/check-govulncheck.py
+      - name: Shellcheck (Stage 2 & CI scripts)
+        run: shellcheck -S error node/stage2/*.sh scripts/*.sh
+      - name: Python syntax check (standalone & embedded heredocs)
+        run: |
+          python3 -m py_compile node/scripts/set-config.py node/home-node/status.py node/testnet/verify-genesis.py node/stage2/configure-node.py node/stage2/verify-node-config.py node/stage2/set-mempool-limits.py scripts/check-govulncheck.py scripts/check-embedded-python.py
+          python3 scripts/check-embedded-python.py
 
   apps:
     name: Check the Node apps
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 20
       - name: Syntax check and unit tests
@@ -76,10 +101,10 @@ jobs:
     name: Automated live x/upgrade tests (L18 & L20)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: '1.27.5'
           cache-dependency-path: go.sum

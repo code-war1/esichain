@@ -11,19 +11,34 @@
 
 ---
 
-## Step 2 — Install the `esichaind` Binary (SDK `v0.55.2`) on Each Node
+## Step 2 — Install & Verify the `esichaind` Binary (SDK `v0.55.2`, Exact Commit + SHA-256 — L24)
 
-Stage 2 starts **directly on Cosmos SDK `v0.55.2`** (L20) with **`cosmos-kms` enabled from Day 1** (TMKMS is deprecated and NOT used):
+Stage 2 starts **directly on Cosmos SDK `v0.55.2`** (L20) with **`cosmos-kms` enabled from Day 1** (TMKMS is deprecated and NOT used). Every operator **MUST** check out the exact pinned commit from `docs/stage2/STAGE2_RELEASES.md` and verify the binary's SHA-256 checksum before starting any node:
 
 ```bash
-# Build from the verified release commit on your build machine or node (Go 1.27+):
+# 1. Check out the EXACT published Stage 2 commit (see docs/stage2/STAGE2_RELEASES.md):
 git clone https://github.com/code-war1/esichain.git
 cd esichain
-go build -o /usr/local/bin/esichaind ./chain/cmd/esichaind
+git checkout 2c84b9a696ad2768bfc27816af2987a255f48eb8
+
+# 2. Build deterministically for this server (amd64 for VPS, arm64 for Raspberry Pi/ARM):
+./scripts/build-stage2-release.sh --arch amd64 --out-dir ./build/stage2-release --verify
+
+# 3. Install and verify the installed binary's SHA-256 checksum (aborts on mismatch):
+sudo install -m 0755 ./build/stage2-release/esichaind-linux-amd64 /usr/local/bin/esichaind
+bash node/stage2/verify-binary-checksum.sh /usr/local/bin/esichaind amd64
 esichaind version --long | grep cosmos_sdk_version
 ```
 
+> **Do NOT start `esichaind` if `verify-binary-checksum.sh` reports a mismatch.**
+
 ---
+
+## Step 2A — Mandatory Key & Upgrade-Binary Safety Rules (L9, L11, L24)
+
+- **Cosmovisor MUST run with `DAEMON_ALLOW_DOWNLOAD_BINARIES=false`.** Never let a node download upgrade binaries itself. For every upgrade, verify the binary's exact commit and SHA-256 checksum against the published Stage 2 release manifest (L24), and only then install it into `cosmovisor/upgrades/<name>/bin/`. In the systemd unit: `Environment="DAEMON_ALLOW_DOWNLOAD_BINARIES=false"`.
+- **NEVER run `esichaind keys import` on any file you did not create yourself.** Key import decodes OpenPGP ASCII armor through `golang.org/x/crypto/openpgp/armor`, which is affected by GO-2026-5932 (reachable via `esichaind keys export` / `keys import`). A crafted file from someone else could exploit it.
+- **Real founder and validator keys stay on hardware (L9).** Validator consensus keys live only with the remote signer (`cosmos-kms`); founder and multisig signer keys stay on hardware wallets. Never export or import them as files with `esichaind keys`.
 
 ## Step 3 — Set Up Each Sentry Node First
 
@@ -69,11 +84,30 @@ sudo systemctl enable --now esichaind
 
 Run on your **Monitoring Host** (Docker + Docker Compose installed):
 
-### 5A. Configure Telegram Bot Alerts
+### 5A. Configure Private Telegram Channel Alerts (L23 — `bot_token_file` Outside Git)
 1. Open Telegram, message `@BotFather`, run `/newbot`, and copy the **Bot Token**.
-2. Create a private Telegram alert group, add your bot to it, send a test message, and fetch the group **Chat ID** (negative integer like `-1001234567890`).
-3. Edit `node/stage2/monitoring/alertmanager.yml` on the Monitoring host and replace `YOUR_TELEGRAM_BOT_TOKEN` and `0` (`chat_id`). **Never commit real tokens to git.**
-4. Edit `node/stage2/monitoring/prometheus.yml` with the private IPs of all validators and sentries.
+2. Create a **private Telegram channel** (not a public channel), add your bot as an administrator with permission to post messages, post one test message, and fetch the channel **Chat ID** (a negative `-100...` integer, e.g., `-1001234567890`).
+3. Store the bot token in a root-protected file **outside the git repository** (never inside the repo or committed to git):
+   ```bash
+   sudo mkdir -p /etc/esichain/secrets
+   sudo chmod 700 /etc/esichain/secrets
+   printf '%s' 'YOUR_TELEGRAM_BOT_TOKEN' | sudo tee /etc/esichain/secrets/telegram_bot_token >/dev/null
+   sudo chmod 600 /etc/esichain/secrets/telegram_bot_token
+   ```
+   `docker-compose.yml` mounts `/etc/esichain/secrets/telegram_bot_token` read-only (`:ro`) at `/run/secrets/telegram_bot_token`, which `alertmanager.yml` reads natively via `bot_token_file`.
+4. On the Monitoring host, set your private channel's negative `chat_id` in `node/stage2/monitoring/alertmanager.yml` (replacing `-1000000000000`), and edit `node/stage2/monitoring/prometheus.yml` with the private IPs of all validators and sentries.
+5. After starting Docker Compose (Step 5B), run the **end-to-end alert delivery test**:
+   ```bash
+   bash node/stage2/monitoring/test-telegram-alert.sh
+   ```
+   Confirm the script prints `PASS: Alertmanager accepted the test alert (HTTP 200)` and that `[FIRING] INFO — ESIStage2TelegramTest` arrives in your **private Telegram channel** within ~15 seconds (followed by `[RESOLVED]` after 5 minutes).
+
+### 5A-bis. Install Pinned `node_exporter` on Every Validator & Sentry
+Run on each validator and sentry so disk, RAM, CPU, and clock-drift alerts fire:
+```bash
+sudo bash node/stage2/install-node-exporter.sh
+```
+*(Installs pinned `node_exporter v1.13.1` with verified SHA-256 checksum on port 9100; UFW restricts port 9100 to `ESI_MONITORING_IP` only.)*
 
 ### 5B. Configure the Phone-Friendly Testnet Explorer (Ping.pub)
 1. Edit `node/stage2/monitoring/explorer/esichain-testnet.json` and set your sentry HTTPS RPC & REST URLs.

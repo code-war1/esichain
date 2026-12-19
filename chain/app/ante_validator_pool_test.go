@@ -5,6 +5,7 @@ import (
 
 	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
 	sdk "github.com/cosmos/cosmos-sdk/types"
+	sdkerrors "github.com/cosmos/cosmos-sdk/types/errors"
 	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	govv1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
 	govv1beta1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1beta1"
@@ -18,11 +19,10 @@ func TestValidatorPoolNoVoteDecorator(t *testing.T) {
 	otherAcc, otherVal := makeTestAddr(0x66)
 
 	env := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
-	require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{
-		TotalEverMinted:            testESI(1_200_000_000).String(),
-		ValidatorDelegationAddress: valDelAcc,
-		OnChainFivePctCapEnabled:   false,
-	}))
+	g := validTestESIStateGenesis(testESI(1_200_000_000).String())
+	g.ValidatorDelegationAddress = valDelAcc
+	g.OnChainFivePctCapEnabled = false
+	require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, g))
 
 	// Verify export/import round-trip preserves L2 config
 	exported, err := env.stateKeeper.ExportGenesis(env.ctx)
@@ -120,6 +120,6 @@ func TestValidatorPoolNoVoteDecorator(t *testing.T) {
 		require.ErrorContains(t, err, "validator_delegation_address is missing")
 
 		_, err = dec.AnteHandle(env.ctx, mockTx{msgs: []sdk.Msg{&govv1.MsgVote{Voter: ""}}}, false, noopAnteNext)
-		require.NoError(t, err)
+		require.ErrorIs(t, err, sdkerrors.ErrInvalidAddress)
 	})
 }

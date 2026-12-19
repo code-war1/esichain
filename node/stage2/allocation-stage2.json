@@ -1,0 +1,210 @@
+{
+  "_note": "ESI Chain Stage 2 4-validator genesis allocation (18 Dec 2026 Master Brief): 1,500,000,000 ESI hard cap (6 decimals, uesi). 1,200,000,000 ESI (80%) minted at genesis with 0 unassigned tokens; 300,000,000 ESI (20%) reserved for x/mint staking emissions. Validator Delegation bucket (120,000,000 ESI) = 115,600,000 ESI multisig pool + 4 x 1,100,000 ESI initial validator accounts (val0..val3).",
+  "brief_version": "2026-12-18",
+  "denom": "uesi",
+  "decimals": 6,
+  "hard_cap_esi": 1500000000,
+  "genesis_supply_esi": 1200000000,
+  "staking_emissions_reserve_esi": 300000000,
+  "unassigned_esi": 0,
+  "allocation_pct": {
+    "ecosystem_development": 20,
+    "staking_emissions": 20,
+    "treasury": 16,
+    "community": 14,
+    "investor_reserve": 10,
+    "founder_grant": 8,
+    "validator_delegation": 8,
+    "liquidity_reserve": 4
+  },
+  "vesting_schedule": {
+    "type": "PeriodicVestingAccount",
+    "cliff_months": 12,
+    "cliff_seconds": 31536000,
+    "unlock_months": 36,
+    "period_seconds": 2628000,
+    "total_duration_seconds": 126144000,
+    "dust_policy": "remainder added to period 36 so sum(periods) == exact original_vesting"
+  },
+  "governance_params": {
+    "quorum": "0.334000000000000000",
+    "threshold": "0.500000000000000000",
+    "veto_threshold": "0.334000000000000000",
+    "voting_period": "604800s",
+    "min_deposit_uesi": "10000000000",
+    "expedited_min_deposit_uesi": "50000000000",
+    "expedited_voting_period": "86400s"
+  },
+  "multisig_pools": {
+    "ecosystem-development": {
+      "threshold": 3,
+      "signers": [
+        "eco-signer-1",
+        "eco-signer-2",
+        "eco-signer-3",
+        "eco-signer-4",
+        "eco-signer-5"
+      ]
+    },
+    "treasury": {
+      "threshold": 3,
+      "signers": [
+        "treasury-signer-1",
+        "treasury-signer-2",
+        "treasury-signer-3",
+        "treasury-signer-4",
+        "treasury-signer-5"
+      ]
+    },
+    "community": {
+      "threshold": 3,
+      "signers": [
+        "comm-signer-1",
+        "comm-signer-2",
+        "comm-signer-3",
+        "comm-signer-4",
+        "comm-signer-5"
+      ]
+    },
+    "bounty-pool": {
+      "threshold": 2,
+      "signers": [
+        "bounty-signer-1",
+        "bounty-signer-2",
+        "bounty-signer-3"
+      ]
+    },
+    "investor-reserve": {
+      "threshold": 3,
+      "signers": [
+        "inv-signer-1",
+        "inv-signer-2",
+        "inv-signer-3",
+        "inv-signer-4",
+        "inv-signer-5"
+      ]
+    },
+    "validator-delegation": {
+      "threshold": 3,
+      "signers": [
+        "valdel-signer-1",
+        "valdel-signer-2",
+        "valdel-signer-3",
+        "valdel-signer-4",
+        "valdel-signer-5"
+      ]
+    },
+    "liquidity-reserve": {
+      "threshold": 3,
+      "signers": [
+        "liq-signer-1",
+        "liq-signer-2",
+        "liq-signer-3",
+        "liq-signer-4",
+        "liq-signer-5"
+      ]
+    }
+  },
+  "genesis_accounts": [
+    {
+      "name": "ecosystem-development",
+      "bucket": "ecosystem_development",
+      "esi": 300000000,
+      "control": "3-of-5 multisig",
+      "vesting": "periodic_12m_cliff_36m_monthly"
+    },
+    {
+      "name": "treasury",
+      "bucket": "treasury",
+      "esi": 240000000,
+      "control": "3-of-5 multisig",
+      "vesting": "periodic_12m_cliff_36m_monthly",
+      "note": "Option B (Founder approved): 3-of-5 multisig PeriodicVestingAccount (treasury-signer-1..5); monthly unlocks swept to x/distribution Community Pool via node/testnet/treasury-sweep.sh (MsgFundCommunityPool only) so spending requires governance vote"
+    },
+    {
+      "name": "community",
+      "bucket": "community",
+      "esi": 190000000,
+      "control": "3-of-5 multisig",
+      "vesting": "none",
+      "note": "Remainder of 210M ESI Community bucket after bounty-pool (10M placeholder) and local testnet faucet (10M)"
+    },
+    {
+      "name": "bounty-pool",
+      "bucket": "community",
+      "esi": 10000000,
+      "control": "2-of-3 multisig",
+      "vesting": "none",
+      "note": "Sub-wallet of Community bucket; configurable via ESI_BOUNTY_POOL_ESI pending Founder setting final bounty pool size"
+    },
+    {
+      "name": "faucet",
+      "bucket": "community",
+      "esi": 10000000,
+      "control": "single-test-key",
+      "vesting": "none",
+      "note": "Local testnet faucet carved from Community bucket"
+    },
+    {
+      "name": "investor-reserve",
+      "bucket": "investor_reserve",
+      "esi": 150000000,
+      "control": "3-of-5 multisig",
+      "vesting": "periodic_12m_cliff_36m_monthly"
+    },
+    {
+      "name": "founder",
+      "bucket": "founder_grant",
+      "esi": 120000000,
+      "control": "single-test-key",
+      "vesting": "periodic_12m_cliff_36m_monthly"
+    },
+    {
+      "name": "validator-delegation",
+      "bucket": "validator_delegation",
+      "esi": 115600000,
+      "control": "3-of-5 multisig",
+      "vesting": "none",
+      "note": "Remainder of 120M ESI Validator Delegation bucket after funding 4 Stage 2 genesis validators (val0..val3 @ 1.1M ESI each)"
+    },
+    {
+      "name": "val0",
+      "bucket": "validator_delegation",
+      "esi": 1100000,
+      "control": "single-test-key",
+      "vesting": "none",
+      "note": "Local testnet bootstrap validator 0 (1M ESI self-bond via gentx)"
+    },
+    {
+      "name": "val1",
+      "bucket": "validator_delegation",
+      "esi": 1100000,
+      "control": "single-test-key",
+      "vesting": "none",
+      "note": "Local testnet bootstrap validator 1 (1M ESI self-bond via gentx)"
+    },
+    {
+      "name": "val2",
+      "bucket": "validator_delegation",
+      "esi": 1100000,
+      "control": "single-test-key",
+      "vesting": "none",
+      "note": "Local testnet bootstrap validator 2 (1M ESI self-bond via gentx)"
+    },
+    {
+      "name": "val3",
+      "bucket": "validator_delegation",
+      "esi": 1100000,
+      "control": "validator operator key (Stage 2 validator 4)",
+      "vesting": "none",
+      "note": "1,000,000 ESI self-delegated in gentx + 100,000 ESI fee buffer"
+    },
+    {
+      "name": "liquidity-reserve",
+      "bucket": "liquidity_reserve",
+      "esi": 60000000,
+      "control": "3-of-5 multisig",
+      "vesting": "none"
+    }
+  ]
+}

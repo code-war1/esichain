@@ -30,5 +30,11 @@
     "expedited_voting_period": "86400s",
     "min_deposit_uesi": "10000000000",
     "expedited_min_deposit_uesi": "50000000000"
+  },
+  "consensus": {
+    "block": {
+      "max_bytes": "4194304",
+      "max_gas": "60000000"
+    }
   }
 }

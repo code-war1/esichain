@@ -31,8 +31,20 @@ BASE_ABCI_PORT="${ESI_BASE_ABCI_PORT:-26658}"
 BASE_API_PORT="${ESI_BASE_API_PORT:-1317}"
 BASE_GRPC_PORT="${ESI_BASE_GRPC_PORT:-9090}"
 
-if [ "$N" -lt 1 ] || [ "$N" -gt 3 ]; then
-  echo "ESI_VALIDATORS must be between 1 and 3 (got $N)" >&2
+if [ "$N" -lt 1 ] || [ "$N" -gt 4 ]; then
+  echo "ESI_VALIDATORS must be between 1 and 4 (got $N)" >&2
+  exit 1
+fi
+
+if [ -n "${ESI_ALLOCATION_FILE:-}" ]; then
+  ALLOC_FILE="$ESI_ALLOCATION_FILE"
+elif [ "$N" -eq 4 ]; then
+  ALLOC_FILE="$DIR/../stage2/allocation-stage2.json"
+else
+  ALLOC_FILE="$DIR/allocation.json"
+fi
+if [ ! -f "$ALLOC_FILE" ]; then
+  echo "ERROR: allocation file not found: $ALLOC_FILE" >&2
   exit 1
 fi
 
@@ -57,7 +69,11 @@ done
 H0="$DATA/node0"
 
 # 1. Single test keys (validators, faucet, founder)
-for name in val0 val1 val2 faucet founder; do
+VAL_KEYS="val0 val1 val2"
+if [ "$N" -eq 4 ]; then
+  VAL_KEYS="val0 val1 val2 val3"
+fi
+for name in $VAL_KEYS faucet founder; do
   add_key "$name"
 done
 
@@ -81,7 +97,7 @@ k add validator-delegation  --multisig "valdel-signer-1,valdel-signer-2,valdel-s
 k add liquidity-reserve     --multisig "liq-signer-1,liq-signer-2,liq-signer-3,liq-signer-4,liq-signer-5" --multisig-threshold 3 >/dev/null 2>&1
 
 # 4. Add genesis accounts & convert vested pools to PeriodicVestingAccount
-python3 - "$DIR/allocation.json" "$PROFILE_FILE" "$KR" "$BIN" "$H0" "$BOUNTY_POOL_ESI" <<'PY'
+python3 - "$ALLOC_FILE" "$PROFILE_FILE" "$KR" "$BIN" "$H0" "$BOUNTY_POOL_ESI" <<'PY'
 import datetime, json, subprocess, sys
 
 alloc_path, profile_path, kr, bin_, h0, bounty_esi_str = sys.argv[1:7]
@@ -190,6 +206,10 @@ for acc in g["app_state"]["auth"]["accounts"]:
 assert converted == len(vesting_targets), f"converted {converted} != expected {len(vesting_targets)}"
 g["app_state"]["auth"]["accounts"] = new_auth_accounts
 
+g.setdefault("consensus", {}).setdefault("params", {}).setdefault("block", {})
+g["consensus"]["params"]["block"]["max_bytes"] = str(prof["consensus"]["block"]["max_bytes"])
+g["consensus"]["params"]["block"]["max_gas"] = str(prof["consensus"]["block"]["max_gas"])
+
 s = g["app_state"]
 s["staking"]["params"]["bond_denom"] = prof["staking"]["bond_denom"]
 s["staking"]["params"]["unbonding_time"] = prof["staking"]["unbonding_time"]
@@ -219,8 +239,12 @@ s["esistate"] = {
     "vesting_cliff_end_time": start_time,
     "vesting_restricted_addresses": sorted(vesting_targets.keys()),
     "validator_delegation_address": book["validator-delegation"]["address"],
+    "treasury_address": book["treasury"]["address"],
     "on_chain_five_pct_cap_enabled": False,
 }
+
+if "ibc" in s and "client_genesis" in s["ibc"]:
+    s["ibc"]["client_genesis"].setdefault("params", {})["allowed_clients"] = ["07-tendermint"]
 
 s["bank"]["denom_metadata"] = [
     {

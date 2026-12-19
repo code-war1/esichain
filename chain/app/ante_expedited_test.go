@@ -14,9 +14,7 @@ import (
 func TestExpeditedGovRestrictionDecorator(t *testing.T) {
 	cdc := newTestAnteCodec(t)
 	env := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
-	require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{
-		TotalEverMinted: testESI(1_200_000_000).String(),
-	}))
+	require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, validTestESIStateGenesis(testESI(1_200_000_000).String())))
 	dec := NewExpeditedGovRestrictionDecorator(env.stateKeeper, cdc)
 
 	upgradeAny := mustPackAny(t, &upgradetypes.MsgSoftwareUpgrade{Plan: upgradetypes.Plan{Name: "v0.55", Height: 100}})
@@ -115,7 +113,7 @@ func TestExpeditedGovRestrictionDecorator(t *testing.T) {
 		require.Error(t, err)
 		require.ErrorContains(t, err, "codec is nil")
 
-		freshEnv := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
+		freshEnv := newMintTestEnv(t, testESI(1_200_000_000), 100, false)
 		uninitDec := NewExpeditedGovRestrictionDecorator(freshEnv.stateKeeper, cdc)
 		_, err = uninitDec.AnteHandle(freshEnv.ctx, mockTx{msgs: []sdk.Msg{&banktypes.MsgSend{}}}, false, noopAnteNext)
 		require.Error(t, err)

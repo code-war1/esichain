@@ -102,7 +102,8 @@ gp["expedited_min_deposit"] = [{"denom": "uesi", "amount": "1000000"}]
 json.dump(g, open(gen_path, "w"), indent=2)
 
 cfg = open(cfg_path).read()
-cfg = re.sub(r'timeout_commits*=s*"[^"]+"', 'timeout_commit = "500ms"', cfg)
+cfg, n = re.subn(r'(?m)^timeout_commit\s*=\s*"[^"]+"', 'timeout_commit = "500ms"', cfg)
+assert n == 1, f"expected 1 timeout_commit replacement, got {n}"
 open(cfg_path, "w").write(cfg)
 PY
 
@@ -165,6 +166,30 @@ PY
 check_vesting_accounts "$V53_BIN" "$TMPDIR/vesting-pre.json"
 echo "Pre-upgrade 4 PeriodicVestingAccounts verified"
 
+
+# Strict JSON tx-rejection assertion (L16 / F-06):
+# Verifies exact codespace, exact numeric error code (e.g. code=4 sdkerrors.ErrUnauthorized),
+# and expected raw_log message rather than a loose substring grep.
+assert_tx_rejected() {
+  local label="$1" expected_codespace="$2" expected_code="$3" expected_substr="$4" raw_out="$5"
+  python3 - "$label" "$expected_codespace" "$expected_code" "$expected_substr" "$raw_out" <<'PY'
+import json, sys
+label, exp_cs, exp_code, exp_sub, raw = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
+# Extract JSON object from CLI output (in case stderr warnings precede it)
+start = raw.find("{")
+end = raw.rfind("}")
+if start == -1 or end == -1 or end <= start:
+    raise SystemExit(f"FAIL ({label}): expected JSON tx response, got: {raw}")
+d = json.loads(raw[start:end+1])
+code = int(d.get("code", 0))
+cs = str(d.get("codespace", ""))
+log = str(d.get("raw_log", ""))
+assert code == exp_code, f"FAIL ({label}): expected code={exp_code}, got code={code} (codespace={cs}, raw_log={log})"
+assert cs == exp_cs, f"FAIL ({label}): expected codespace={exp_cs!r}, got {cs!r} (code={code}, raw_log={log})"
+assert exp_sub.lower() in log.lower(), f"FAIL ({label}): expected {exp_sub!r} in raw_log, got: {log}"
+PY
+}
+
 # Helper to verify L1, L2, L6 rejections on a live node
 verify_l1_l2_l6() {
   local bin="$1" label="$2"
@@ -172,23 +197,23 @@ verify_l1_l2_l6() {
 
   # L1: founder (vested pool) attempting MsgDelegate before cliff must be rejected
   out=$("$bin" tx staking delegate "$VAL0_OPER" 1000000uesi     --from founder --keyring-backend test --home "$KR"     --chain-id "$CHAIN_ID" --node "$RPC_URL"     --gas 200000 --fees 2000uesi -y --output json 2>&1 || true)
-  echo "$out" | grep -qi "before cliff end" || { echo "FAIL ($label L1): expected 'before cliff end', got: $out" >&2; exit 1; }
+  assert_tx_rejected "$label L1" "sdk" 4 "before cliff end" "$out"
 
   # L2: validator-delegation 3-of-5 multisig attempting MsgVote must be rejected
   "$bin" tx gov vote 1 yes --from "$VALDEL_ADDR"     --generate-only --chain-id "$CHAIN_ID" --node "$RPC_URL"     --gas 200000 --fees 2000uesi > "$TMPDIR/l2-unsigned.json"
-  read -r VALDEL_ACC_NUM VALDEL_SEQ <<< $("$bin" query auth account "$VALDEL_ADDR" --node "$RPC_URL" --output json | python3 -c "
+  read -r VALDEL_ACC_NUM VALDEL_SEQ <<< "$("$bin" query auth account "$VALDEL_ADDR" --node "$RPC_URL" --output json | python3 -c "
 import sys, json
 d = json.load(sys.stdin)
 a = d.get('account', d)
 if 'value' in a: a = a['value']
 print(a.get('account_number') or '0', a.get('sequence') or '0')
-")
+")"
   for i in 1 2 3; do
     "$bin" tx sign "$TMPDIR/l2-unsigned.json" --multisig "$VALDEL_ADDR" --from "valdel-signer-$i" --sign-mode amino-json --offline --account-number "$VALDEL_ACC_NUM" --sequence "$VALDEL_SEQ" --keyring-backend test --home "$KR" --chain-id "$CHAIN_ID" --output-document "$TMPDIR/l2-sig-$i.json"
   done
   "$bin" tx multisign "$TMPDIR/l2-unsigned.json" validator-delegation "$TMPDIR/l2-sig-1.json" "$TMPDIR/l2-sig-2.json" "$TMPDIR/l2-sig-3.json" --offline --account-number "$VALDEL_ACC_NUM" --sequence "$VALDEL_SEQ" --keyring-backend test --home "$KR" --chain-id "$CHAIN_ID" > "$TMPDIR/l2-signed.json"
   out=$("$bin" tx broadcast "$TMPDIR/l2-signed.json" --node "$RPC_URL" --output json 2>&1 || true)
-  echo "$out" | grep -qi "permanently prohibited" || { echo "FAIL ($label L2): expected 'permanently prohibited', got: $out" >&2; exit 1; }
+  assert_tx_rejected "$label L2" "sdk" 4 "permanently prohibited" "$out"
 
   # L6: expedited governance proposal containing a non-upgrade MsgSend must be rejected
   GOV_MOD_ADDR=$("$bin" query auth module-account gov --node "$RPC_URL" --output json | python3 -c "
@@ -214,7 +239,7 @@ print(acc.get('base_account', acc.get('value', {})).get('address', ''))
 }
 JSON
   out=$("$bin" tx gov submit-proposal "$TMPDIR/l6-bad-prop.json"     --from val0 --keyring-backend test --home "$KR"     --chain-id "$CHAIN_ID" --node "$RPC_URL"     --gas 300000 --fees 2000uesi -y --output json 2>&1 || true)
-  echo "$out" | grep -qi "MsgSoftwareUpgrade" || { echo "FAIL ($label L6): expected L6 expedited rejection, got: $out" >&2; exit 1; }
+  assert_tx_rejected "$label L6" "sdk" 4 "expedited governance proposals may only contain MsgSoftwareUpgrade or MsgCancelUpgrade" "$out"
   echo "$label L1, L2, L6 live enforcement verified"
 }
 

@@ -11,15 +11,11 @@ import (
 
 // ValidatorPoolNoVoteDecorator permanently blocks governance voting messages
 // (MsgVote and MsgVoteWeighted, both gov/v1 and gov/v1beta1) from the
-// validator-delegation pool address (L2).
+// validator-delegation pool address (L2 + L29 / F-01).
 //
-// Per L17, it recursively unwraps nested messages and fails closed if
-// ESIStateKeeper, codec, or validator_delegation_address is missing.
-//
-// NOTE (L2): On-chain 5% per-validator delegation cap enforcement is
-// intentionally OFF until at least 20 validators are active; until then, the
-// 5% cap and quarterly rebalancing are enforced operationally by
-// node/testnet/validator-delegate.sh.
+// Per L17 & L29, it recursively unwraps nested messages, decodes addresses into
+// canonical raw bytes via AddressCodec (blocking uppercase ESI1... bypasses),
+// and fails closed if configuration or address decoding fails.
 type ValidatorPoolNoVoteDecorator struct {
 	stateKeeper *ESIStateKeeper
 	cdc         codec.Codec
@@ -39,8 +35,7 @@ func (d ValidatorPoolNoVoteDecorator) AnteHandle(
 	simulate bool,
 	next sdk.AnteHandler,
 ) (sdk.Context, error) {
-	poolAddr, err := d.loadValidatorDelegationAddr(ctx)
-	if err != nil {
+	if _, err := d.loadValidatorDelegationAddr(ctx); err != nil {
 		return ctx, err
 	}
 
@@ -54,7 +49,11 @@ func (d ValidatorPoolNoVoteDecorator) AnteHandle(
 		if !isVote {
 			continue
 		}
-		if voter == poolAddr {
+		blocked, err := d.stateKeeper.IsValidatorDelegationAddress(ctx, voter)
+		if err != nil {
+			return ctx, err
+		}
+		if blocked {
 			return ctx, errorsmod.Wrapf(
 				sdkerrors.ErrUnauthorized,
 				"validator-delegation pool address %s is permanently prohibited from submitting %s",
@@ -79,6 +78,9 @@ func (d ValidatorPoolNoVoteDecorator) loadValidatorDelegationAddr(ctx sdk.Contex
 	}
 	if !found || poolAddr == "" {
 		return "", errorsmod.Wrap(sdkerrors.ErrLogic, "validator pool restriction misconfigured: validator_delegation_address is missing")
+	}
+	if _, err := d.stateKeeper.DecodeAddressBytes(poolAddr); err != nil {
+		return "", errorsmod.Wrapf(sdkerrors.ErrLogic, "validator pool restriction misconfigured: invalid stored address: %v", err)
 	}
 	return poolAddr, nil
 }

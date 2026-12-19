@@ -1,17 +1,20 @@
 package app
 
-// ESI "Bitcoin-style" capped emission (L3 + L15: tracks total EVER minted in
+// ESI "Bitcoin-style" capped emission (L3 + L15 + L25: tracks total EVER minted in
 // the dedicated typed esistate KVStore, included in genesis export/import).
 //
 // Hard cap: 1,500,000,000 ESI (1.5e15 uesi) EVER minted.
 // Genesis mints 80% (1.2B ESI). The remaining 20% (300M ESI) is emitted block by
 // block as staking rewards at EmissionRatePerYear (12.5%) of the unminted remainder.
 //
-// Because total_ever_minted is persisted in the typed esistate collections.Item
-// and exported/imported with genesis, burned ESI is permanently removed from
-// supply and can never be re-minted — even across an export-and-restart.
+// Because total_ever_minted is persisted in the typed esistate collections.Item,
+// initialized ONLY during InitGenesis, and exported/imported with genesis, burned
+// ESI is permanently removed from supply and can never be re-minted. If
+// total_ever_minted is ever missing during a normal block or upgrade, the chain
+// fails closed rather than inferring it from current supply (L25).
 
 import (
+	"errors"
 	"fmt"
 
 	"cosmossdk.io/math"
@@ -22,20 +25,21 @@ import (
 var (
 	MaxSupplyUesi       = math.NewInt(1_500_000_000_000_000)
 	EmissionRatePerYear = math.LegacyNewDecWithPrec(125, 3) // 12.5% of the unminted remainder per year
+
+	// ErrTotalEverMintedNotInitialized is returned whenever total_ever_minted is missing
+	// from the esistate store outside InitGenesis (L25 fail-closed invariant).
+	ErrTotalEverMintedNotInitialized = errors.New("esistate total_ever_minted is not initialized; refusing to infer from current supply (L25)")
 )
 
-// loadOrInitTotalEverMinted returns the persisted total_ever_minted from
-// ESIStateKeeper, initializing it to currentSupply if unset.
-func loadOrInitTotalEverMinted(ctx sdk.Context, stateKeeper *ESIStateKeeper, currentSupply math.Int) (math.Int, error) {
+// loadTotalEverMinted returns the persisted total_ever_minted from ESIStateKeeper.
+// It fails closed if total_ever_minted is absent (it may ONLY be set in InitGenesis).
+func loadTotalEverMinted(ctx sdk.Context, stateKeeper *ESIStateKeeper) (math.Int, error) {
 	everMinted, found, err := stateKeeper.GetTotalEverMinted(ctx)
 	if err != nil {
 		return math.ZeroInt(), err
 	}
 	if !found {
-		if err := stateKeeper.SetTotalEverMinted(ctx, currentSupply); err != nil {
-			return math.ZeroInt(), err
-		}
-		everMinted = currentSupply
+		return math.ZeroInt(), ErrTotalEverMintedNotInitialized
 	}
 	return everMinted, nil
 }
@@ -52,6 +56,9 @@ func ESICappedMintFn(stateKeeperGetter func() *ESIStateKeeper) mintkeeper.MintFn
 		if err != nil {
 			return err
 		}
+		if params.MintDenom != ESIBondDenom {
+			return fmt.Errorf("mint denom must be %q, got %q (L36)", ESIBondDenom, params.MintDenom)
+		}
 		supply, err := k.StakingTokenSupply(ctx)
 		if err != nil {
 			return err
@@ -60,7 +67,7 @@ func ESICappedMintFn(stateKeeperGetter func() *ESIStateKeeper) mintkeeper.MintFn
 		if stateKeeper == nil {
 			return fmt.Errorf("esistate keeper is nil")
 		}
-		everMinted, err := loadOrInitTotalEverMinted(ctx, stateKeeper, supply)
+		everMinted, err := loadTotalEverMinted(ctx, stateKeeper)
 		if err != nil {
 			return err
 		}

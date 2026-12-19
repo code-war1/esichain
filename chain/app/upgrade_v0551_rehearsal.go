@@ -8,7 +8,10 @@ import (
 	"cosmossdk.io/collections"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	"github.com/cosmos/cosmos-sdk/types/module"
+	vestingtypes "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
 	upgradetypes "github.com/cosmos/cosmos-sdk/x/upgrade/types"
+	ibcclienttypes "github.com/cosmos/ibc-go/v11/modules/core/02-client/types"
+	ibcexported "github.com/cosmos/ibc-go/v11/modules/core/exported"
 )
 
 // UpgradeV0551RehearsalName is the small, real on-chain x/upgrade plan name
@@ -38,6 +41,14 @@ func (app *App) v0551RehearsalUpgradeHandler(
 		return nil, err
 	}
 
+	if err := app.backfillTreasuryAddressOnUpgrade(ctx); err != nil {
+		return nil, err
+	}
+
+	if app.IBCKeeper != nil {
+		app.IBCKeeper.ClientKeeper.SetParams(sdk.UnwrapSDKContext(ctx), ibcclienttypes.NewParams(ibcexported.Tendermint))
+	}
+
 	if err := app.verifyESIStateForRehearsal(ctx, plan.Name); err != nil {
 		return nil, err
 	}
@@ -53,7 +64,7 @@ func (app *App) verifyESIStateForRehearsal(ctx context.Context, planName string)
 	minted, err := app.ESIStateKeeper.TotalEverMinted.Get(ctx)
 	if err != nil {
 		if errors.Is(err, collections.ErrNotFound) {
-			return nil
+			return fmt.Errorf("%s: %w", planName, ErrTotalEverMintedNotInitialized)
 		}
 		return fmt.Errorf("%s: failed to read total_ever_minted: %w", planName, err)
 	}
@@ -72,5 +83,52 @@ func (app *App) verifyESIStateForRehearsal(ctx context.Context, planName string)
 		"total_ever_minted", minted.String(),
 		"current_supply", supply.String(),
 	)
+	return nil
+}
+
+// backfillTreasuryAddressOnUpgrade populates esistate.TreasuryAddr during an
+// on-chain upgrade from a pre-L37 binary whose genesis predated treasury_address.
+// If TreasuryAddr is already persisted, this is a no-op.
+func (app *App) backfillTreasuryAddressOnUpgrade(ctx context.Context) error {
+	if app.ESIStateKeeper == nil {
+		return nil
+	}
+	if _, found, err := app.ESIStateKeeper.GetTreasuryAddressBytes(ctx); err != nil {
+		return err
+	} else if found {
+		return nil
+	}
+
+	var matched []byte
+	err := app.ESIStateKeeper.VestingRestrictedAddrs.Walk(ctx, nil, func(addr string) (bool, error) {
+		bz, ok := decodeAnyESIAddrBytes(addr)
+		if !ok {
+			return false, nil
+		}
+		acc := app.AuthKeeper.GetAccount(ctx, sdk.AccAddress(bz))
+		pva, ok := acc.(*vestingtypes.PeriodicVestingAccount)
+		if !ok || pva == nil {
+			return false, nil
+		}
+		if pva.OriginalVesting.AmountOf(ESIBondDenom).String() == treasuryGenesisOriginalVestingUesi {
+			if len(matched) > 0 {
+				return true, fmt.Errorf("ambiguous treasury PeriodicVestingAccount match during L37 upgrade backfill")
+			}
+			matched = bz
+		}
+		return false, nil
+	})
+	if err != nil {
+		return err
+	}
+	if len(matched) > 0 {
+		if err := app.ESIStateKeeper.SetTreasuryAddressBytes(ctx, matched); err != nil {
+			return err
+		}
+		sdk.UnwrapSDKContext(ctx).Logger().Info(
+			"L37 backfill: persisted treasury_address in esistate",
+			"treasury_address", sdk.AccAddress(matched).String(),
+		)
+	}
 	return nil
 }

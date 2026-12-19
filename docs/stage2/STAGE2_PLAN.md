@@ -1,6 +1,6 @@
 # ESI Chain — Stage 2 Private Testnet Plan (60-Day Launch Gate)
 
-> **Status:** Preparation pack ready. **NO servers have been provisioned.** The Founder rents 1–2 validators directly (Russia-accessible non-RU providers: Timeweb Cloud / FirstVDS) and volunteer operators run the remaining 2–3 validators on their own infrastructure.
+> **Status:** Preparation pack ready. **NO servers have been provisioned.** Do not rent servers until ESI Sentinel lifts its HOLD. The Founder runs **ONE validator ONLY (25% voting power)** on a Russia-payable, non-RU **dedicated-CPU** bare-metal server (Rule P4 — Timeweb Cloud Frankfurt/Helsinki bare metal), plus 1 sentry and 1 monitoring host. **3 independent volunteer operators** run the remaining 3 validators on their own keys, infrastructure, and providers.
 
 ---
 
@@ -20,8 +20,8 @@ Stage 2 is a **time-tested gate** (no fixed calendar launch dates):
 ## 2. Approved Stage 2 Topology (4 Validators, >= 3 Providers)
 
 - **Validators:** **4 validators** (equal 25% voting power each) hosted across **at least 3 different cloud / bare-metal providers** and multiple countries so no single provider exceeds 33% voting power:
-  - **Founder Validators (1–2 validators):** Rented directly by the Founder using Russia-payable providers with non-Russian data centres (**FirstVDS** Netherlands/Kazakhstan and/or **Timeweb Cloud** Amsterdam/Frankfurt/Almaty — see `docs/stage2/SERVER_SPECS_AND_COSTS.md`).
-  - **Volunteer Operator Validators (2–3 validators):** Run by volunteer operators outside Russia on their own independent hosting providers (e.g., Hetzner, OVHcloud, DigitalOcean, Vultr, Scaleway, Netcup, or bare metal).
+  - **Founder Validator (1 validator ONLY — 25% voting power):** Rented directly by the Founder on a Russia-payable, non-RU **dedicated-CPU bare-metal** server (**Rule P4** — e.g., Timeweb Cloud Frankfurt `AMD EPYC 3151` or Helsinki `Intel E3-12xx`; shared-vCPU plans such as FirstVDS `Отрыв` and Timeweb `NL-80`/`DE-80` are **disqualified** for validators and used only for sentries/monitoring — see `docs/stage2/SERVER_SPECS_AND_COSTS.md`). Running 2 of 4 validators under one operator is **forbidden** because 50% voting power would allow one person to halt consensus alone.
+  - **Volunteer Operator Validators (3 validators — 25% voting power each):** Run by 3 independent volunteer operators outside Russia, each with its own signing key, infrastructure, and independent hosting provider (e.g., Hetzner dedicated, OVHcloud, Netcup dedicated, bare metal).
 - **Sentry Architecture:** 1 public sentry node per validator (minimum 4 sentries across the network).
   - Validators run with `pex = false`, `persistent_peers` set **only** to their own sentry node(s), and **RPC (26657), REST (1317), gRPC (9090), and public P2P (26656) firewalled off** from the public internet.
   - Sentries expose public P2P (26656), peer with each other, and list their validator's node ID in `private_peer_ids` so the validator IP is never gossipped.
@@ -103,3 +103,9 @@ This rule applies to every external IBC connection (Stage 2/3 test relayers, Osm
    ```
    Confirm `max_percent_send`, `max_percent_recv`, and `duration_hours: 24` are present and non-zero.
 4. **Only after Step 3 is confirmed** may relayers be enabled for ICS-20 transfers on that channel. Any transfer exceeding the configured daily inflow or outflow cap is automatically refused on-chain (`ErrQuotaExceeded`, verified by `TestL19_IBCRateLimitRefusesTransferAboveConfiguredLimit`).
+
+## 6. Mandatory Key & Upgrade-Binary Rules (L9, L11, L24)
+
+1. Cosmovisor MUST run with `DAEMON_ALLOW_DOWNLOAD_BINARIES=false` on every Stage 2 node. Operators always verify and install upgrade binaries by exact commit and SHA-256 checksum from the published release manifest (L24); automatic downloads are forbidden.
+2. Operators must NEVER run `esichaind keys import` on any file they did not create themselves. GO-2026-5932 (`golang.org/x/crypto/openpgp`) is reachable through the keyring armor encode/decode used by `keys export` / `keys import`; it is allowlisted only temporarily (see `security/govulncheck-allowlist.json`; expiry and re-review dates are enforced in CI).
+3. Real founder and validator keys stay on hardware (L9): validator consensus keys only in the remote signer, founder and multisig signer keys on hardware wallets.

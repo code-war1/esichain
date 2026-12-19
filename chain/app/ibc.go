@@ -12,6 +12,7 @@ import (
 	ratelimit "github.com/cosmos/ibc-go/v11/modules/apps/rate-limiting"
 	ratelimitkeeper "github.com/cosmos/ibc-go/v11/modules/apps/rate-limiting/keeper"
 	ratelimittypes "github.com/cosmos/ibc-go/v11/modules/apps/rate-limiting/types"
+	ratelimitv2 "github.com/cosmos/ibc-go/v11/modules/apps/rate-limiting/v2"
 	ibctransfer "github.com/cosmos/ibc-go/v11/modules/apps/transfer"
 	ibctransferkeeper "github.com/cosmos/ibc-go/v11/modules/apps/transfer/keeper"
 	ibctransfertypes "github.com/cosmos/ibc-go/v11/modules/apps/transfer/types"
@@ -22,7 +23,6 @@ import (
 	ibcapi "github.com/cosmos/ibc-go/v11/modules/core/api"
 	ibcexported "github.com/cosmos/ibc-go/v11/modules/core/exported"
 	ibckeeper "github.com/cosmos/ibc-go/v11/modules/core/keeper"
-	solomachine "github.com/cosmos/ibc-go/v11/modules/light-clients/06-solomachine"
 	ibctm "github.com/cosmos/ibc-go/v11/modules/light-clients/07-tendermint"
 )
 
@@ -79,8 +79,14 @@ func (app *App) registerIBCModules(_ servertypes.AppOptions) error {
 	app.TransferKeeper.WithICS4Wrapper(rateLimitMiddleware)
 	var transferStack porttypes.IBCModule = rateLimitMiddleware
 
-	// Create IBC v2 transfer stack
+	// Create IBC v2 transfer stack wrapped with governance-controlled rate-limiting middleware (L8)
 	var transferStackV2 ibcapi.IBCModule = ibctransferv2.NewIBCModule(app.TransferKeeper)
+	transferStackV2 = ratelimitv2.NewIBCMiddleware(
+		*app.RateLimitKeeper,
+		transferStackV2,
+		app.IBCKeeper.ChannelKeeperV2,
+		app.IBCKeeper.ChannelKeeperV2,
+	)
 
 	// Create static IBC router, add transfer route, then set and seal it
 	ibcRouter := porttypes.NewRouter()
@@ -98,8 +104,6 @@ func (app *App) registerIBCModules(_ servertypes.AppOptions) error {
 	tmLightClientModule := ibctm.NewLightClientModule(app.appCodec, storeProvider)
 	clientKeeper.AddRoute(ibctm.ModuleName, &tmLightClientModule)
 
-	soloLightClientModule := solomachine.NewLightClientModule(app.appCodec, storeProvider)
-	clientKeeper.AddRoute(solomachine.ModuleName, &soloLightClientModule)
 
 	// register IBC modules
 	if err := app.RegisterModules(
@@ -107,7 +111,6 @@ func (app *App) registerIBCModules(_ servertypes.AppOptions) error {
 		ibctransfer.NewAppModule(app.TransferKeeper),
 		ratelimit.NewAppModule(app.RateLimitKeeper),
 		ibctm.NewAppModule(tmLightClientModule),
-		solomachine.NewAppModule(soloLightClientModule),
 	); err != nil {
 		return err
 	}
@@ -122,7 +125,6 @@ func RegisterIBC(cdc codec.Codec) map[string]appmodule.AppModule {
 		ibctransfertypes.ModuleName: ibctransfer.NewAppModule(&ibctransferkeeper.Keeper{}),
 		ratelimittypes.ModuleName:   ratelimit.NewAppModule(&ratelimitkeeper.Keeper{}),
 		ibctm.ModuleName:            ibctm.NewAppModule(ibctm.NewLightClientModule(cdc, ibcclienttypes.StoreProvider{})),
-		solomachine.ModuleName:      solomachine.NewAppModule(solomachine.NewLightClientModule(cdc, ibcclienttypes.StoreProvider{})),
 	}
 
 	for _, m := range modules {

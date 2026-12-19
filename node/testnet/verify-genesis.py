@@ -56,6 +56,7 @@ def main():
     ap.add_argument("data_dir", help="Testnet data directory (contains genesis.json, addresses.json, keyring-home)")
     ap.add_argument("--bin", dest="binary", default="", help="Path to esichaind binary (for multisig keyring check)")
     ap.add_argument("--profile", default="testnet", help="Parameter profile name under node/profiles/ (default: testnet)")
+    ap.add_argument("--expected-validators", type=int, default=0, help="If > 0, assert exact number of genesis gentxs (e.g. 4 for Stage 2)")
     args = ap.parse_args()
 
     gen_path = os.path.join(args.data_dir, "genesis.json")
@@ -179,6 +180,15 @@ def main():
         if gov_params.get(k) != expected_v:
             fail(f"gov.params.{k} mismatch: actual={gov_params.get(k)}, expected={expected_v}")
 
+    # 4a. Check consensus.params.block limits (Item 15: 4 MB max_bytes, 60M max_gas)
+    block_params = g.get("consensus", {}).get("params", {}).get("block", {})
+    exp_max_bytes = str(prof["consensus"]["block"]["max_bytes"])
+    exp_max_gas = str(prof["consensus"]["block"]["max_gas"])
+    if str(block_params.get("max_bytes")) != exp_max_bytes:
+        fail(f"consensus.params.block.max_bytes mismatch: actual={block_params.get('max_bytes')}, expected={exp_max_bytes}")
+    if str(block_params.get("max_gas")) != exp_max_gas:
+        fail(f"consensus.params.block.max_gas mismatch: actual={block_params.get('max_gas')}, expected={exp_max_gas}")
+
     # 4b. Check esistate.total_ever_minted (L15)
     esistate = g["app_state"].get("esistate")
     if not isinstance(esistate, dict):
@@ -192,8 +202,15 @@ def main():
         fail(f"esistate.vesting_restricted_addresses mismatch: actual={esistate.get('vesting_restricted_addresses')}, expected={expected_vested_addrs}")
     if esistate.get("validator_delegation_address") != book["validator-delegation"]["address"]:
         fail(f"esistate.validator_delegation_address mismatch: actual={esistate.get('validator_delegation_address')}")
+    if esistate.get("treasury_address") != book["treasury"]["address"]:
+        fail(f"esistate.treasury_address mismatch: actual={esistate.get('treasury_address')}")
     if esistate.get("on_chain_five_pct_cap_enabled") is not False:
         fail(f"esistate.on_chain_five_pct_cap_enabled must be False until >=20 validators are active (got {esistate.get('on_chain_five_pct_cap_enabled')})")
+
+    # 4c. Check IBC client allowed_clients is strictly ["07-tendermint"] (L8)
+    ibc_allowed = g["app_state"].get("ibc", {}).get("client_genesis", {}).get("params", {}).get("allowed_clients")
+    if ibc_allowed != ["07-tendermint"]:
+        fail(f"ibc.client_genesis.params.allowed_clients must be ['07-tendermint'], got: {ibc_allowed}")
 
     # 5. Check multisig keyring thresholds if binary provided
     if args.binary and os.path.isdir(kr_path):
@@ -209,7 +226,14 @@ def main():
             if int(pk.get("threshold", 0)) != exp_thresh or len(pk.get("public_keys", [])) != exp_n:
                 fail(f"key {name} multisig mismatch: threshold={pk.get('threshold')}, keys={len(pk.get('public_keys', []))}")
 
+    # 5b. Check exact genesis validator gentx count when requested (L22)
+    gen_txs = g["app_state"].get("genutil", {}).get("gen_txs", [])
+    if args.expected_validators > 0 and len(gen_txs) != args.expected_validators:
+        fail(f"genutil.gen_txs count mismatch: actual={len(gen_txs)}, expected={args.expected_validators}")
+
     print("PASS: genesis supply = 1,200,000,000 ESI (1,200,000,000,000,000 uesi), 0 unassigned")
+    if args.expected_validators > 0:
+        print(f"PASS: genutil.gen_txs count = {len(gen_txs)} validators verified")
     print(f"PASS: 7 buckets exact match; {len(EXPECTED_VESTED)} PeriodicVestingAccounts verified (12m cliff + 36m monthly)")
     print(f"PASS: profile '{args.profile}' verified (unbonding={prof['staking']['unbonding_time']}, signed_blocks_window={prof['slashing']['signed_blocks_window']}, voting_period={prof['gov']['voting_period']})")
     # 6. Explicit Treasury Option B (L4) verification: 3-of-5 multisig (treasury-signer-1..5) + 240M ESI PeriodicVestingAccount

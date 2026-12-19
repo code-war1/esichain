@@ -107,6 +107,8 @@ gp["voting_period"] = "12s"
 gp["expedited_voting_period"] = "8s"
 gp["min_deposit"] = [{"denom": "uesi", "amount": "1000000"}]
 gp["expedited_min_deposit"] = [{"denom": "uesi", "amount": "1000000"}]
+if "ibc" in g["app_state"] and "client_genesis" in g["app_state"]["ibc"]:
+    g["app_state"]["ibc"]["client_genesis"].setdefault("params", {})["allowed_clients"] = ["07-tendermint"]
 json.dump(g, open(gen_path, "w"), indent=2)
 
 cfg = open(cfg_path).read()
@@ -162,27 +164,92 @@ PY
 check_vesting_accounts "$OLD_BIN" "$TMPDIR/vesting-pre.json"
 echo "Pre-upgrade 4 PeriodicVestingAccounts verified"
 
+
+# Strict JSON tx-rejection assertion (L16 / F-06):
+# Verifies exact codespace, exact numeric error code (e.g. code=4 sdkerrors.ErrUnauthorized),
+# and expected raw_log message rather than a loose substring grep.
+assert_tx_rejected() {
+  local label="$1" expected_codespace="$2" expected_code="$3" expected_substr="$4" raw_out="$5"
+  python3 - "$label" "$expected_codespace" "$expected_code" "$expected_substr" "$raw_out" <<'PY'
+import json, sys
+label, exp_cs, exp_code, exp_sub, raw = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
+# Extract JSON object from CLI output (in case stderr warnings precede it)
+start = raw.find("{")
+end = raw.rfind("}")
+if start == -1 or end == -1 or end <= start:
+    raise SystemExit(f"FAIL ({label}): expected JSON tx response, got: {raw}")
+d = json.loads(raw[start:end+1])
+code = int(d.get("code", 0))
+cs = str(d.get("codespace", ""))
+log = str(d.get("raw_log", ""))
+assert code == exp_code, f"FAIL ({label}): expected code={exp_code}, got code={code} (codespace={cs}, raw_log={log})"
+assert cs == exp_cs, f"FAIL ({label}): expected codespace={exp_cs!r}, got {cs!r} (code={code}, raw_log={log})"
+assert exp_sub.lower() in log.lower(), f"FAIL ({label}): expected {exp_sub!r} in raw_log, got: {log}"
+PY
+}
+
 verify_l1_l2_l6_l8() {
   local bin="$1" label="$2"
   local out
 
   out=$("$bin" tx staking delegate "$VAL0_OPER" 1000000uesi     --from founder --keyring-backend test --home "$KR"     --chain-id "$CHAIN_ID" --node "$RPC_URL"     --gas 200000 --fees 2000uesi -y --output json 2>&1 || true)
-  echo "$out" | grep -qi "before cliff end" || { echo "FAIL ($label L1): expected 'before cliff end', got: $out" >&2; exit 1; }
+  assert_tx_rejected "$label L1" "sdk" 4 "before cliff end" "$out"
+
+  # L29 (F-01): broadcast an UPPERCASE bech32 (ESI1...) MsgDelegate from founder vesting pool on the new (post-rehearsal) binary and assert rejection
+  if [ "$label" = "post-rehearsal" ]; then
+  UPPER_FOUNDER_ADDR="${FOUNDER_ADDR^^}"
+  "$bin" tx staking delegate "$VAL0_OPER" 1000000uesi \
+    --from founder --keyring-backend test --home "$KR" \
+    --chain-id "$CHAIN_ID" --node "$RPC_URL" \
+    --gas 200000 --fees 2000uesi --generate-only > "$TMPDIR/l29-upper-unsigned.json"
+  python3 - "$TMPDIR/l29-upper-unsigned.json" "$FOUNDER_ADDR" "$UPPER_FOUNDER_ADDR" <<'PY'
+import sys
+p, lower_a, upper_a = sys.argv[1:4]
+txt = open(p, encoding="utf-8").read()
+assert lower_a in txt, "founder address not found in unsigned MsgDelegate"
+open(p, "w", encoding="utf-8").write(txt.replace(lower_a, upper_a))
+PY
+  "$bin" tx sign "$TMPDIR/l29-upper-unsigned.json" \
+    --from founder --keyring-backend test --home "$KR" \
+    --chain-id "$CHAIN_ID" --node "$RPC_URL" > "$TMPDIR/l29-upper-signed.json"
+  out=$("$bin" tx broadcast "$TMPDIR/l29-upper-signed.json" \
+    --node "$RPC_URL" --broadcast-mode sync --output json 2>&1 || true)
+  echo "$out" | grep -qi "before cliff end" || { echo "FAIL ($label L29 uppercase ESI1... MsgDelegate): expected 'before cliff end', got: $out" >&2; exit 1; }
+
+  # Item 15 / L29: also prove an UPPERCASE bech32 (ESI1...) MsgVote from founder vesting pool is refused live
+  "$bin" tx gov vote 1 yes \
+    --from founder --keyring-backend test --home "$KR" \
+    --chain-id "$CHAIN_ID" --node "$RPC_URL" \
+    --gas 200000 --fees 2000uesi --generate-only > "$TMPDIR/l29-upper-vote-unsigned.json"
+  python3 - "$TMPDIR/l29-upper-vote-unsigned.json" "$FOUNDER_ADDR" "$UPPER_FOUNDER_ADDR" <<'PY'
+import sys
+p, lower_a, upper_a = sys.argv[1:4]
+txt = open(p, encoding="utf-8").read()
+assert lower_a in txt, "founder address not found in unsigned MsgVote"
+open(p, "w", encoding="utf-8").write(txt.replace(lower_a, upper_a))
+PY
+  "$bin" tx sign "$TMPDIR/l29-upper-vote-unsigned.json" \
+    --from founder --keyring-backend test --home "$KR" \
+    --chain-id "$CHAIN_ID" --node "$RPC_URL" > "$TMPDIR/l29-upper-vote-signed.json"
+  out=$("$bin" tx broadcast "$TMPDIR/l29-upper-vote-signed.json" \
+    --node "$RPC_URL" --broadcast-mode sync --output json 2>&1 || true)
+  echo "$out" | grep -qi "before cliff end" || { echo "FAIL ($label L29 uppercase ESI1... MsgVote): expected 'before cliff end', got: $out" >&2; exit 1; }
+  fi
 
   "$bin" tx gov vote 1 yes --from "$VALDEL_ADDR"     --generate-only --chain-id "$CHAIN_ID" --node "$RPC_URL"     --gas 200000 --fees 2000uesi > "$TMPDIR/l2-unsigned.json"
-  read -r VALDEL_ACC_NUM VALDEL_SEQ <<< $("$bin" query auth account "$VALDEL_ADDR" --node "$RPC_URL" --output json | python3 -c "
+  read -r VALDEL_ACC_NUM VALDEL_SEQ <<< "$("$bin" query auth account "$VALDEL_ADDR" --node "$RPC_URL" --output json | python3 -c "
 import sys, json
 d = json.load(sys.stdin)
 a = d.get('account', d)
 if 'value' in a: a = a['value']
 print(a.get('account_number') or '0', a.get('sequence') or '0')
-")
+")"
   for i in 1 2 3; do
     "$bin" tx sign "$TMPDIR/l2-unsigned.json" --multisig "$VALDEL_ADDR" --from "valdel-signer-$i" --sign-mode amino-json --offline --account-number "$VALDEL_ACC_NUM" --sequence "$VALDEL_SEQ" --keyring-backend test --home "$KR" --chain-id "$CHAIN_ID" --output-document "$TMPDIR/l2-sig-$i.json"
   done
   "$bin" tx multisign "$TMPDIR/l2-unsigned.json" validator-delegation "$TMPDIR/l2-sig-1.json" "$TMPDIR/l2-sig-2.json" "$TMPDIR/l2-sig-3.json" --offline --account-number "$VALDEL_ACC_NUM" --sequence "$VALDEL_SEQ" --keyring-backend test --home "$KR" --chain-id "$CHAIN_ID" > "$TMPDIR/l2-signed.json"
   out=$("$bin" tx broadcast "$TMPDIR/l2-signed.json" --node "$RPC_URL" --output json 2>&1 || true)
-  echo "$out" | grep -qi "permanently prohibited" || { echo "FAIL ($label L2): expected 'permanently prohibited', got: $out" >&2; exit 1; }
+  assert_tx_rejected "$label L2" "sdk" 4 "permanently prohibited" "$out"
 
   GOV_MOD_ADDR=$("$bin" query auth module-account gov --node "$RPC_URL" --output json | python3 -c "
 import sys, json
@@ -207,9 +274,22 @@ print(acc.get('base_account', acc.get('value', {})).get('address', ''))
 }
 JSON
   out=$("$bin" tx gov submit-proposal "$TMPDIR/l6-bad-prop.json"     --from val0 --keyring-backend test --home "$KR"     --chain-id "$CHAIN_ID" --node "$RPC_URL"     --gas 300000 --fees 2000uesi -y --output json 2>&1 || true)
-  echo "$out" | grep -qi "MsgSoftwareUpgrade" || { echo "FAIL ($label L6): expected L6 expedited rejection, got: $out" >&2; exit 1; }
+  assert_tx_rejected "$label L6" "sdk" 4 "expedited governance proposals may only contain MsgSoftwareUpgrade or MsgCancelUpgrade" "$out"
 
-  "$bin" query ratelimiting list-rate-limits --node "$RPC_URL" --output json >/dev/null
+  # L8: verify ratelimiting module returns valid JSON rate_limits state & IBC allowed_clients is strictly ['07-tendermint']
+  RL_JSON=$("$bin" query ratelimiting list-rate-limits --node "$RPC_URL" --output json)
+  python3 - "$RL_JSON" <<'PY'
+import json, sys
+d = json.loads(sys.argv[1])
+assert "rate_limits" in d and isinstance(d["rate_limits"], list), f"unexpected ratelimiting response: {d}"
+PY
+  IBC_PARAMS=$("$bin" query ibc client params --node "$RPC_URL" --output json)
+  python3 - "$IBC_PARAMS" <<'PY'
+import json, sys
+d = json.loads(sys.argv[1])
+allowed = d.get("params", d).get("allowed_clients", [])
+assert allowed == ["07-tendermint"], f"expected allowed_clients == ['07-tendermint'], got: {allowed}"
+PY
   echo "$label L1, L2, L6, and L8 live checks verified"
 }
 
@@ -295,6 +375,84 @@ echo "Post-rehearsal 4 PeriodicVestingAccounts identical to pre-rehearsal"
 
 verify_l1_l2_l6_l8 "$NEW_BIN" "post-rehearsal"
 
+# L37 (Founder Decision): live Treasury Option B verification on post-rehearsal binary.
+# Fund treasury with spendable uesi for gas + community pool test, then prove:
+#  1. MsgSend from treasury (3-of-5 multisig) is REFUSED by TreasuryOptionBDecorator (code != 0).
+#  2. MsgFundCommunityPool from treasury (3-of-5 multisig) SUCCEEDS on-chain (code == 0).
+TREASURY_ADDR=$("$NEW_BIN" keys show treasury -a --keyring-backend test --home "$KR")
+"$NEW_BIN" tx bank send val0 "$TREASURY_ADDR" 100000uesi \
+  --keyring-backend test --home "$KR" --chain-id "$CHAIN_ID" --node "$RPC_URL" \
+  --gas auto --gas-adjustment 1.4 --fees 2000uesi -y >/dev/null
+sleep 3
+
+read -r TR_ACC_NUM TR_SEQ <<< "$("$NEW_BIN" query auth account "$TREASURY_ADDR" --node "$RPC_URL" --output json | python3 -c "
+import sys, json
+d = json.load(sys.stdin)
+a = d.get('account', d)
+if 'value' in a: a = a['value']
+if 'base_vesting_account' in a: a = a['base_vesting_account']
+if 'base_account' in a: a = a['base_account']
+print(a.get('account_number') or '0', a.get('sequence') or '0')
+")"
+
+# 1. Forbidden MsgSend from treasury must be REFUSED
+"$NEW_BIN" tx bank send "$TREASURY_ADDR" "$RECIP_ADDR" 1000uesi \
+  --generate-only --chain-id "$CHAIN_ID" --node "$RPC_URL" \
+  --gas 250000 --fees 2000uesi > "$TMPDIR/l37-send-unsigned.json"
+for i in 1 2 3; do
+  "$NEW_BIN" tx sign "$TMPDIR/l37-send-unsigned.json" --multisig "$TREASURY_ADDR" --from "treasury-signer-$i" \
+    --sign-mode amino-json --offline --account-number "$TR_ACC_NUM" --sequence "$TR_SEQ" \
+    --keyring-backend test --home "$KR" --chain-id "$CHAIN_ID" --output-document "$TMPDIR/l37-send-sig-$i.json"
+done
+"$NEW_BIN" tx multisign "$TMPDIR/l37-send-unsigned.json" treasury \
+  "$TMPDIR/l37-send-sig-1.json" "$TMPDIR/l37-send-sig-2.json" "$TMPDIR/l37-send-sig-3.json" \
+  --offline --account-number "$TR_ACC_NUM" --sequence "$TR_SEQ" \
+  --keyring-backend test --home "$KR" --chain-id "$CHAIN_ID" > "$TMPDIR/l37-send-signed.json"
+L37_SEND_OUT=$("$NEW_BIN" tx broadcast "$TMPDIR/l37-send-signed.json" --node "$RPC_URL" --output json 2>&1 || true)
+python3 - "$L37_SEND_OUT" <<'PY'
+import json, sys
+raw = sys.argv[1]
+s, e = raw.find("{"), raw.rfind("}")
+assert s != -1 and e > s, f"FAIL (L37 MsgSend): non-JSON response: {raw}"
+d = json.loads(raw[s:e+1])
+assert int(d.get("code", 0)) != 0, f"FAIL (L37 MsgSend): expected non-zero error code, got: {d}"
+assert "treasury option b (l37)" in str(d.get("raw_log", "")).lower(), f"FAIL (L37 MsgSend): unexpected raw_log: {d}"
+print("L37 live check 1/2: MsgSend from treasury REFUSED as expected (code=" + str(d["code"]) + ")")
+PY
+
+# 2. Allowed MsgFundCommunityPool from treasury must SUCCEED
+"$NEW_BIN" tx distribution fund-community-pool 10000uesi \
+  --from "$TREASURY_ADDR" --generate-only --chain-id "$CHAIN_ID" --node "$RPC_URL" \
+  --gas 250000 --fees 2000uesi > "$TMPDIR/l37-fund-unsigned.json"
+for i in 1 2 3; do
+  "$NEW_BIN" tx sign "$TMPDIR/l37-fund-unsigned.json" --multisig "$TREASURY_ADDR" --from "treasury-signer-$i" \
+    --sign-mode amino-json --offline --account-number "$TR_ACC_NUM" --sequence "$TR_SEQ" \
+    --keyring-backend test --home "$KR" --chain-id "$CHAIN_ID" --output-document "$TMPDIR/l37-fund-sig-$i.json"
+done
+"$NEW_BIN" tx multisign "$TMPDIR/l37-fund-unsigned.json" treasury \
+  "$TMPDIR/l37-fund-sig-1.json" "$TMPDIR/l37-fund-sig-2.json" "$TMPDIR/l37-fund-sig-3.json" \
+  --offline --account-number "$TR_ACC_NUM" --sequence "$TR_SEQ" \
+  --keyring-backend test --home "$KR" --chain-id "$CHAIN_ID" > "$TMPDIR/l37-fund-signed.json"
+L37_FUND_OUT=$("$NEW_BIN" tx broadcast "$TMPDIR/l37-fund-signed.json" --node "$RPC_URL" --output json 2>&1)
+L37_TXHASH=$(python3 - "$L37_FUND_OUT" <<'PY'
+import json, sys
+raw = sys.argv[1]
+s, e = raw.find("{"), raw.rfind("}")
+assert s != -1 and e > s, f"FAIL (L37 MsgFundCommunityPool): non-JSON response: {raw}"
+d = json.loads(raw[s:e+1])
+assert int(d.get("code", 0)) == 0, f"FAIL (L37 MsgFundCommunityPool): broadcast failed: {d}"
+print(d["txhash"])
+PY
+)
+sleep 3
+L37_QTX=$("$NEW_BIN" query tx "$L37_TXHASH" --node "$RPC_URL" --output json)
+python3 - "$L37_QTX" <<'PY'
+import json, sys
+d = json.loads(sys.argv[1])
+assert int(d.get("code", 0)) == 0, f"FAIL (L37 MsgFundCommunityPool): tx failed on-chain: {d}"
+print("L37 live check 2/2: MsgFundCommunityPool from treasury SUCCEEDED on-chain (txhash=" + d["txhash"] + ")")
+PY
+
 PUB_KEY_TYPES=$(curl -sf "$HTTP_RPC/consensus_params" | python3 -c "
 import sys, json
 cp = json.load(sys.stdin)['result']['consensus_params']
@@ -318,6 +476,7 @@ assert 1_200_000_000_000_000 <= minted <= 1_500_000_000_000_000, f"bad total_eve
 assert int(es["vesting_cliff_end_time"]) > 0, "vesting_cliff_end_time lost"
 assert len(es["vesting_restricted_addresses"]) == 4, f"expected 4 restricted addrs, got {es['vesting_restricted_addresses']}"
 assert es["validator_delegation_address"], "validator_delegation_address lost"
+assert es.get("treasury_address"), "treasury_address lost"
 print(f"Exported post-rehearsal state verified: total_ever_minted={minted} uesi, esistate intact")
 PY
 
