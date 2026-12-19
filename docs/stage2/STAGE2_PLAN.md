@@ -77,3 +77,29 @@ Zero restarts or configuration changes during the soak window. Collect and publi
 - Published transcripts of the `v0.55` upgrade + `cosmos-kms` cutover, slashing/jailing drill, and L7 incident drill.
 - Calibrated `blocks_per_year` and completed cost/gas/state-growth report.
 - Founder sign-off.
+
+---
+
+## 5. Mandatory IBC Channel Launch Gate (L19 — Stage 2, Stage 3 & Mainnet)
+
+> **HARD RULE (L19):** **NO IBC channel may carry transfers until a governance proposal has passed and set low daily inflow and outflow limits for `uesi` on that channel.**
+
+This rule applies to every external IBC connection (Stage 2/3 test relayers, Osmosis, or any other counterparty chain):
+
+1. **Open channel with relayer transfer packets paused** (or do not announce/enable transfer relaying on the channel until Step 3 is confirmed on-chain).
+2. **Submit and pass a governance proposal** containing `/ibc.applications.rate_limiting.v1.MsgAddRateLimit` signed by the `x/gov` module authority:
+   - `denom`: `"uesi"`
+   - `channel_or_client_id`: `"<channel-id>"` (e.g., `channel-0`)
+   - `max_percent_send`: low initial daily outflow cap (e.g., `1`–`2` = 1%–2% of total supply per 24h)
+   - `max_percent_recv`: low initial daily inflow cap (e.g., `1`–`2` = 1%–2% of total supply per 24h)
+   - `duration_hours`: `24`
+   ```bash
+   esichaind tx gov submit-proposal rate-limit-proposal.json \
+     --from <proposer-key> --chain-id <chain-id> --fees 5000uesi --yes
+   ```
+3. **Verify the limit is active on-chain BEFORE relaying any user transfers:**
+   ```bash
+   esichaind query ratelimit rate-limit <channel-id> --denom uesi
+   ```
+   Confirm `max_percent_send`, `max_percent_recv`, and `duration_hours: 24` are present and non-zero.
+4. **Only after Step 3 is confirmed** may relayers be enabled for ICS-20 transfers on that channel. Any transfer exceeding the configured daily inflow or outflow cap is automatically refused on-chain (`ErrQuotaExceeded`, verified by `TestL19_IBCRateLimitRefusesTransferAboveConfiguredLimit`).

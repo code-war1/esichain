@@ -157,3 +157,103 @@ func TestL8_IBCRateLimitingGovernanceAndEnforcement(t *testing.T) {
 	_, found = testApp.RateLimitKeeper.GetRateLimit(ctx, ESIBondDenom, "channel-0")
 	require.False(t, found)
 }
+
+// TestL19_IBCRateLimitRefusesTransferAboveConfiguredLimit verifies L19:
+// once governance configures low daily inflow and outflow limits for uesi on an IBC channel,
+// transfers within the configured limit succeed and transfers above the configured limit
+// are refused with ErrQuotaExceeded (both outflow and inflow).
+func TestL19_IBCRateLimitRefusesTransferAboveConfiguredLimit(t *testing.T) {
+	testApp := New(
+		log.NewNopLogger(),
+		dbm.NewMemDB(),
+		nil,
+		true,
+		simtestutil.NewAppOptionsWithFlagHome(t.TempDir()),
+	)
+	ctx := testApp.NewUncachedContext(false, cmtproto.Header{
+		Height: 1,
+		Time:   time.Date(2026, 12, 19, 14, 0, 0, 0, time.UTC),
+	})
+
+	govAddr := authtypes.NewModuleAddress(govtypes.ModuleName).String()
+	const channelID = "channel-1"
+
+	testApp.IBCKeeper.ClientKeeper.SetParams(ctx, clienttypes.DefaultParams())
+	testApp.IBCKeeper.ChannelKeeper.SetChannel(ctx, ibctransfertypes.PortID, channelID, channeltypes.Channel{State: channeltypes.OPEN})
+	testApp.RateLimitKeeper.InitGenesis(ctx, *ratelimittypes.DefaultGenesis())
+
+	// Seed 1,000,000,000 uesi (1,000 ESI) total supply so 1% daily cap = 10,000,000 uesi (10 ESI).
+	totalSupply := math.NewInt(1_000_000_000)
+	require.NoError(t, testApp.BankKeeper.MintCoins(ctx, "mint", sdk.NewCoins(sdk.NewCoin(ESIBondDenom, totalSupply))))
+
+	msgServer := ratelimitkeeper.NewMsgServerImpl(testApp.RateLimitKeeper)
+
+	// Governance sets low 1% daily (24h) inflow and outflow limits for uesi before any transfer is permitted.
+	_, err := msgServer.AddRateLimit(ctx, &ratelimittypes.MsgAddRateLimit{
+		Signer:            govAddr,
+		Denom:             ESIBondDenom,
+		ChannelOrClientId: channelID,
+		MaxPercentSend:    math.NewInt(1),
+		MaxPercentRecv:    math.NewInt(1),
+		DurationHours:     24,
+	})
+	require.NoError(t, err)
+
+	// 1. Outflow within the 1% daily cap (5,000,000 <= 10,000,000 uesi) succeeds.
+	_, err = testApp.RateLimitKeeper.CheckRateLimitAndUpdateFlow(
+		ctx,
+		ratelimittypes.PACKET_SEND,
+		ratelimitkeeper.RateLimitedPacketInfo{
+			ChannelID: channelID,
+			Denom:     ESIBondDenom,
+			Amount:    math.NewInt(5_000_000),
+		},
+	)
+	require.NoError(t, err, "outflow within configured 1%% daily limit must succeed")
+
+	// 2. Single outflow above the remaining cap (6,000,000 -> total 11,000,000 > 10,000,000 uesi) is REFUSED.
+	_, err = testApp.RateLimitKeeper.CheckRateLimitAndUpdateFlow(
+		ctx,
+		ratelimittypes.PACKET_SEND,
+		ratelimitkeeper.RateLimitedPacketInfo{
+			ChannelID: channelID,
+			Denom:     ESIBondDenom,
+			Amount:    math.NewInt(6_000_000),
+		},
+	)
+	require.Error(t, err, "outflow above configured limit must be refused")
+	require.ErrorIs(t, err, ratelimittypes.ErrQuotaExceeded)
+
+	// Reset flow window to test inflow independently from zero.
+	_, err = msgServer.ResetRateLimit(ctx, &ratelimittypes.MsgResetRateLimit{
+		Signer:            govAddr,
+		Denom:             ESIBondDenom,
+		ChannelOrClientId: channelID,
+	})
+	require.NoError(t, err)
+
+	// 3. Inflow within the 1% daily cap (10,000,000 <= 10,000,000 uesi) succeeds.
+	_, err = testApp.RateLimitKeeper.CheckRateLimitAndUpdateFlow(
+		ctx,
+		ratelimittypes.PACKET_RECV,
+		ratelimitkeeper.RateLimitedPacketInfo{
+			ChannelID: channelID,
+			Denom:     ESIBondDenom,
+			Amount:    math.NewInt(10_000_000),
+		},
+	)
+	require.NoError(t, err, "inflow at configured 1%% daily limit must succeed")
+
+	// 4. Any further inflow above the 1% daily cap (1 uesi over -> 10,000,001 > 10,000,000) is REFUSED.
+	_, err = testApp.RateLimitKeeper.CheckRateLimitAndUpdateFlow(
+		ctx,
+		ratelimittypes.PACKET_RECV,
+		ratelimitkeeper.RateLimitedPacketInfo{
+			ChannelID: channelID,
+			Denom:     ESIBondDenom,
+			Amount:    math.NewInt(1),
+		},
+	)
+	require.Error(t, err, "inflow above configured limit must be refused")
+	require.ErrorIs(t, err, ratelimittypes.ErrQuotaExceeded)
+}
