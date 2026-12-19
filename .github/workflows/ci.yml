@@ -58,6 +58,8 @@ jobs:
           done
       - name: Python syntax check
         run: python3 -m py_compile node/scripts/set-config.py node/home-node/status.py node/testnet/verify-genesis.py scripts/check-govulncheck.py
+      - name: Run shellcheck on live upgrade test scripts (L16)
+        run: shellcheck -S error scripts/test-upgrade-v055.sh scripts/test-upgrade-v0551-rehearsal.sh
 
   apps:
     name: Check the Node apps
