@@ -43,6 +43,8 @@ jobs:
         run: gosec ./chain/...
       - name: Vulnerability scan (govulncheck with reviewed allowlist)
         run: python3 scripts/check-govulncheck.py
+      - name: Verify Stage 2 validator & sentry config hardening (L21)
+        run: ./scripts/test-stage2-setup-config.sh
       - name: Cross-compile arm64 (Raspberry Pi)
         run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o build/esichaind-linux-arm64 ./chain/cmd/esichaind
 
@@ -57,7 +59,7 @@ jobs:
             bash -n "$f"
           done
       - name: Python syntax check
-        run: python3 -m py_compile node/scripts/set-config.py node/home-node/status.py node/testnet/verify-genesis.py scripts/check-govulncheck.py
+        run: python3 -m py_compile node/scripts/set-config.py node/home-node/status.py node/testnet/verify-genesis.py node/stage2/verify-node-config.py scripts/check-govulncheck.py
 
   apps:
     name: Check the Node apps
