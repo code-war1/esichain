@@ -59,7 +59,7 @@ jobs:
             bash -n "$f"
           done
       - name: Python syntax check
-        run: python3 -m py_compile node/scripts/set-config.py node/home-node/status.py node/testnet/verify-genesis.py node/stage2/verify-node-config.py scripts/check-govulncheck.py
+        run: python3 -m py_compile node/scripts/set-config.py node/home-node/status.py node/testnet/verify-genesis.py node/stage2/configure-node.py node/stage2/verify-node-config.py scripts/check-govulncheck.py
 
   apps:
     name: Check the Node apps

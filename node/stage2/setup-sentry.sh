@@ -75,53 +75,13 @@ SSH
 fi
 
 echo "=== [4/6] Configuring sentry peering & private_peer_ids ==="
-python3 - "$ESI_HOME/config/config.toml" "$ESI_HOME/config/app.toml" "$ESI_VALIDATOR_ID" "$ESI_PERSISTENT_PEERS" "$ESI_RPC_LADDR" "$ESI_MIN_GAS_PRICES" <<'PY'
-import re, sys
-
-cfg_path, app_path, val_id, persistent_peers, rpc_laddr, min_gas = sys.argv[1:7]
-
-
-def set_toml_values(path: str, updates: list[tuple[str | None, str, str]]) -> None:
-    lines = open(path, encoding="utf-8").read().splitlines()
-    for section, key, value in updates:
-        cur = None
-        replaced = False
-        pattern = re.compile(rf'^(\s*){re.escape(key)}\s*=\s*.*$')
-        for idx, line in enumerate(lines):
-            stripped = line.strip()
-            if stripped.startswith("[") and stripped.endswith("]") and not stripped.startswith("[["):
-                cur = stripped[1:-1].strip()
-                continue
-            if cur == section and pattern.match(line):
-                lines[idx] = f"{key} = {value}"
-                replaced = True
-                break
-        if not replaced:
-            raise RuntimeError(f"Key {key!r} in section {section!r} not found in {path}")
-    open(path, "w", encoding="utf-8").write("\n".join(lines) + "\n")
-
-
-set_toml_values(
-    cfg_path,
-    [
-        (None, "priv_validator_laddr", '""'),
-        ("rpc", "laddr", f'"{rpc_laddr}"'),
-        ("p2p", "pex", "true"),
-        ("p2p", "addr_book_strict", "false"),
-        ("p2p", "private_peer_ids", f'"{val_id}"'),
-        ("p2p", "unconditional_peer_ids", f'"{val_id}"'),
-        ("p2p", "persistent_peers", f'"{persistent_peers}"'),
-        ("instrumentation", "prometheus", "true"),
-    ],
-)
-
-set_toml_values(
-    app_path,
-    [
-        (None, "minimum-gas-prices", f'"{min_gas}"'),
-    ],
-)
-PY
+python3 "$SCRIPT_DIR/configure-node.py" \
+  --home "$ESI_HOME" \
+  --role sentry \
+  --rpc-laddr "$ESI_RPC_LADDR" \
+  --validator-id "$ESI_VALIDATOR_ID" \
+  --persistent-peers "$ESI_PERSISTENT_PEERS" \
+  --min-gas-prices "$ESI_MIN_GAS_PRICES"
 
 # Strict post-edit verification (L21): abort immediately if any setting is not exact.
 python3 "$SCRIPT_DIR/verify-node-config.py" \

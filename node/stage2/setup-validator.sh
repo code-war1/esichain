@@ -86,54 +86,14 @@ SSH
 fi
 
 echo "=== [4/6] Hardening config.toml & app.toml (pex=false, private sentry peer, cosmos-kms Day 1) ==="
-python3 - "$ESI_HOME/config/config.toml" "$ESI_HOME/config/app.toml" "$ESI_SENTRY_PEER" "$ESI_SENTRY_ID" "$ESI_RPC_LADDR" "$ESI_KMS_PORT" "$ESI_MIN_GAS_PRICES" <<'PY'
-import re, sys
-
-cfg_path, app_path, sentry_peer, sentry_id, rpc_laddr, kms_port, min_gas = sys.argv[1:8]
-
-
-def set_toml_values(path: str, updates: list[tuple[str | None, str, str]]) -> None:
-    lines = open(path, encoding="utf-8").read().splitlines()
-    for section, key, value in updates:
-        cur = None
-        replaced = False
-        pattern = re.compile(rf'^(\s*){re.escape(key)}\s*=\s*.*$')
-        for idx, line in enumerate(lines):
-            stripped = line.strip()
-            if stripped.startswith("[") and stripped.endswith("]") and not stripped.startswith("[["):
-                cur = stripped[1:-1].strip()
-                continue
-            if cur == section and pattern.match(line):
-                lines[idx] = f"{key} = {value}"
-                replaced = True
-                break
-        if not replaced:
-            raise RuntimeError(f"Key {key!r} in section {section!r} not found in {path}")
-    open(path, "w", encoding="utf-8").write("\n".join(lines) + "\n")
-
-
-set_toml_values(
-    cfg_path,
-    [
-        (None, "priv_validator_laddr", f'"tcp://127.0.0.1:{kms_port}"'),
-        ("rpc", "laddr", f'"{rpc_laddr}"'),
-        ("p2p", "pex", "false"),
-        ("p2p", "persistent_peers", f'"{sentry_peer}"'),
-        ("p2p", "unconditional_peer_ids", f'"{sentry_id}"'),
-        ("p2p", "seeds", '""'),
-        ("p2p", "addr_book_strict", "false"),
-        ("instrumentation", "prometheus", "true"),
-    ],
-)
-
-set_toml_values(
-    app_path,
-    [
-        (None, "minimum-gas-prices", f'"{min_gas}"'),
-        ("api", "enable", "false"),
-    ],
-)
-PY
+python3 "$SCRIPT_DIR/configure-node.py" \
+  --home "$ESI_HOME" \
+  --role validator \
+  --rpc-laddr "$ESI_RPC_LADDR" \
+  --sentry-peer "$ESI_SENTRY_PEER" \
+  --sentry-id "$ESI_SENTRY_ID" \
+  --kms-port "$ESI_KMS_PORT" \
+  --min-gas-prices "$ESI_MIN_GAS_PRICES"
 
 # Strict post-edit verification (L21): abort immediately if any setting is not exact.
 python3 "$SCRIPT_DIR/verify-node-config.py" \
