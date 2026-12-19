@@ -173,6 +173,8 @@ def main():
         "min_deposit": [{"denom": "uesi", "amount": prof["gov"]["min_deposit_uesi"]}],
         "expedited_min_deposit": [{"denom": "uesi", "amount": prof["gov"]["expedited_min_deposit_uesi"]}],
     }
+    if "expedited_threshold" in prof["gov"]:
+        expected_gov["expedited_threshold"] = prof["gov"]["expedited_threshold"]
     for k, expected_v in expected_gov.items():
         if gov_params.get(k) != expected_v:
             fail(f"gov.params.{k} mismatch: actual={gov_params.get(k)}, expected={expected_v}")

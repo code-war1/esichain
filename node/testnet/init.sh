@@ -211,6 +211,8 @@ s["gov"]["params"]["voting_period"] = gov_cfg["voting_period"]
 s["gov"]["params"]["min_deposit"] = [{"denom": "uesi", "amount": gov_cfg["min_deposit_uesi"]}]
 s["gov"]["params"]["expedited_min_deposit"] = [{"denom": "uesi", "amount": gov_cfg["expedited_min_deposit_uesi"]}]
 s["gov"]["params"]["expedited_voting_period"] = gov_cfg["expedited_voting_period"]
+if "expedited_threshold" in gov_cfg:
+    s["gov"]["params"]["expedited_threshold"] = gov_cfg["expedited_threshold"]
 
 s["esistate"] = {
     "total_ever_minted": str(total_esi * 1_000_000),
