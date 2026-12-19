@@ -35,6 +35,8 @@ var (
 	VestingCliffEndTimePrefix = collections.NewPrefix(1)
 	// VestingRestrictedAddrsPrefix is the collections prefix for vested pool addresses restricted until cliff end (L1).
 	VestingRestrictedAddrsPrefix = collections.NewPrefix(2)
+	// ValidatorDelegationAddrPrefix is the collections prefix for the validator-delegation pool address (L2).
+	ValidatorDelegationAddrPrefix = collections.NewPrefix(3)
 )
 
 // ESIStateBankKeeper is the minimal x/bank interface needed by ESIStateKeeper.
@@ -47,6 +49,9 @@ type ESIStateGenesis struct {
 	TotalEverMinted            string   `json:"total_ever_minted"`
 	VestingCliffEndTime        int64    `json:"vesting_cliff_end_time,omitempty"`
 	VestingRestrictedAddresses []string `json:"vesting_restricted_addresses,omitempty"`
+	ValidatorDelegationAddress string   `json:"validator_delegation_address,omitempty"`
+	// OnChainFivePctCapEnabled stays false until at least 20 validators are active (L2).
+	OnChainFivePctCapEnabled bool `json:"on_chain_five_pct_cap_enabled"`
 }
 
 // DefaultESIStateGenesis returns the default genesis state for esistate.
@@ -88,8 +93,9 @@ type ESIStateKeeper struct {
 	Schema                 collections.Schema
 	TotalEverMinted        collections.Item[math.Int]
 	VestingCliffEndTime    collections.Item[int64]
-	VestingRestrictedAddrs collections.KeySet[string]
-	bankKeeper             ESIStateBankKeeper
+	VestingRestrictedAddrs  collections.KeySet[string]
+	ValidatorDelegationAddr collections.Item[string]
+	bankKeeper              ESIStateBankKeeper
 }
 
 // NewESIStateKeeper constructs an ESIStateKeeper backed by a dedicated KVStore.
@@ -98,8 +104,9 @@ func NewESIStateKeeper(storeService corestore.KVStoreService, bankKeeper ESIStat
 	k := &ESIStateKeeper{
 		TotalEverMinted:        collections.NewItem(sb, TotalEverMintedPrefix, "total_ever_minted", sdk.IntValue),
 		VestingCliffEndTime:    collections.NewItem(sb, VestingCliffEndTimePrefix, "vesting_cliff_end_time", collections.Int64Value),
-		VestingRestrictedAddrs: collections.NewKeySet(sb, VestingRestrictedAddrsPrefix, "vesting_restricted_addrs", collections.StringKey),
-		bankKeeper:             bankKeeper,
+		VestingRestrictedAddrs:  collections.NewKeySet(sb, VestingRestrictedAddrsPrefix, "vesting_restricted_addrs", collections.StringKey),
+		ValidatorDelegationAddr: collections.NewItem(sb, ValidatorDelegationAddrPrefix, "validator_delegation_addr", collections.StringValue),
+		bankKeeper:              bankKeeper,
 	}
 	schema, err := sb.Build()
 	if err != nil {
@@ -142,6 +149,30 @@ func (k *ESIStateKeeper) GetVestingCliffEndTime(ctx context.Context) (int64, boo
 		return 0, false, err
 	}
 	return v, true, nil
+}
+
+// GetValidatorDelegationAddress returns the configured validator-delegation pool address (L2).
+func (k *ESIStateKeeper) GetValidatorDelegationAddress(ctx context.Context) (string, bool, error) {
+	v, err := k.ValidatorDelegationAddr.Get(ctx)
+	if err != nil {
+		if errors.Is(err, collections.ErrNotFound) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	return v, true, nil
+}
+
+// IsValidatorDelegationAddress reports whether addr is the validator-delegation pool address (L2).
+func (k *ESIStateKeeper) IsValidatorDelegationAddress(ctx context.Context, addr string) (bool, error) {
+	if addr == "" {
+		return false, nil
+	}
+	poolAddr, found, err := k.GetValidatorDelegationAddress(ctx)
+	if err != nil || !found || poolAddr == "" {
+		return false, err
+	}
+	return addr == poolAddr, nil
 }
 
 // IsVestingRestrictedAddress reports whether addr is one of the vested pools restricted until cliff end.
@@ -191,6 +222,11 @@ func (k *ESIStateKeeper) InitGenesis(ctx sdk.Context, gen ESIStateGenesis) error
 			return err
 		}
 	}
+	if gen.ValidatorDelegationAddress != "" {
+		if err := k.ValidatorDelegationAddr.Set(ctx, gen.ValidatorDelegationAddress); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -216,10 +252,16 @@ func (k *ESIStateKeeper) ExportGenesis(ctx sdk.Context) (ESIStateGenesis, error)
 		return ESIStateGenesis{}, err
 	}
 	sort.Strings(addrs)
+	valDelAddr, _, err := k.GetValidatorDelegationAddress(ctx)
+	if err != nil {
+		return ESIStateGenesis{}, err
+	}
 	return ESIStateGenesis{
 		TotalEverMinted:            v.String(),
 		VestingCliffEndTime:        cliffEnd,
 		VestingRestrictedAddresses: addrs,
+		ValidatorDelegationAddress: valDelAddr,
+		OnChainFivePctCapEnabled:   false,
 	}, nil
 }
 

@@ -190,6 +190,10 @@ def main():
     expected_vested_addrs = sorted(book[name]["address"] for name in EXPECTED_VESTED)
     if sorted(esistate.get("vesting_restricted_addresses", [])) != expected_vested_addrs:
         fail(f"esistate.vesting_restricted_addresses mismatch: actual={esistate.get('vesting_restricted_addresses')}, expected={expected_vested_addrs}")
+    if esistate.get("validator_delegation_address") != book["validator-delegation"]["address"]:
+        fail(f"esistate.validator_delegation_address mismatch: actual={esistate.get('validator_delegation_address')}")
+    if esistate.get("on_chain_five_pct_cap_enabled") is not False:
+        fail(f"esistate.on_chain_five_pct_cap_enabled must be False until >=20 validators are active (got {esistate.get('on_chain_five_pct_cap_enabled')})")
 
     # 5. Check multisig keyring thresholds if binary provided
     if args.binary and os.path.isdir(kr_path):

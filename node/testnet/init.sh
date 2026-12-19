@@ -218,6 +218,8 @@ s["esistate"] = {
     "total_ever_minted": str(total_esi * 1_000_000),
     "vesting_cliff_end_time": start_time,
     "vesting_restricted_addresses": sorted(vesting_targets.keys()),
+    "validator_delegation_address": book["validator-delegation"]["address"],
+    "on_chain_five_pct_cap_enabled": False,
 }
 
 s["bank"]["denom_metadata"] = [
