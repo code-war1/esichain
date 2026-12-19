@@ -110,3 +110,5 @@ Immediately after confirming the bot account cutover in Step 5, sign in as the *
 - **Zero secrets in git or logs:** Never commit PATs, SSH keys, passwords, `.env` files, or recovery codes, and never echo credentials in shell commands, CI logs, or PR descriptions.
 - **Least privilege by default:** The bot never receives Admin/Maintain rights, never merges into `main`, and never edits branch protection.
 - **Founder holds the keys:** Only the Founder (`code-war1`, protected by passkey/hardware 2FA) approves and merges PRs into `main`, approves releases, and manages repository access.
+
+Bot cutover verified on 2026-12-20: pushes and pull requests come from esichaingrokbot-alt.
