@@ -1,126 +1,106 @@
 STATUS REPORT - ÊSI CHAIN
-Date: 2026-12-19 (UTC+3 / MSK) — Cycle 5 (L15, L16, L1, L6, L2, L7, L8 research & GREEN CI)
-Brief version followed (date at top of brief): Dec 18, 2026 (Updated — 28-page brief with L1-L16 & Launch Gates)
+Date: 2026-12-19 (UTC+3 / MSK) — Cycle 6 (L17, L18 SDK v0.55.2/CometBFT v0.40.1, L8 IBC rate-limiting, Stage 2 prep & GREEN CI)
+Brief version followed (date at top of brief): Dec 18, 2026 (Updated — 33-page brief with L1-L18 & Stage 2 cosmos-kms)
 
 1. REPOSITORY
 - GitHub repo link and branch: https://github.com/code-war1/esichain (branches: main, phase2-archive; tag: v0.1.0-testnet)
-- Last code commit hash and date: 9d148134121ded78ae42392fb6b5d74c31e06de1 (2026-12-19, L7: add docs/INCIDENT_RESPONSE.md)
-- Is ALL code pushed to GitHub? Yes. All Cycle 5 commits (149a71c, 14ff319, 25a53bf, 82565a1, 1dd679e, 9d14813) are pushed to origin/main; phase2-archive remains intact at 87aee82.
-- This report saved at: status/2026-12-19.md and STATUS.md on main (Cycles 1-4 preserved in git history at f3e661c, ab75b97, a0f7a8b, d2f3967).
+- Last code commit hash and date: 2f6c8a3e791687211527fce3b7a9124f8725c2cc (2026-12-19, Stage 2 prep: 4-validator plan, cost table, non-expert guides, cosmos-kms scripts, monitoring stack)
+- Is ALL code pushed to GitHub? Yes. All Cycle 6 commits (de02fdb, 4a9b84a, 0063ba5, 2f6c8a3) are pushed to origin/main; phase2-archive remains intact at 87aee82.
+- This report saved at: status/2026-12-19.md and STATUS.md on main (Cycles 1-5 preserved in git history at f3e661c, ab75b97, a0f7a8b, d2f3967, 6960bce).
 - Is the repo public, so the independent reviewer can read it? Yes.
 
 2. VERSIONS
-- Cosmos SDK: v0.53.9
-- CometBFT: v0.38.27 (upstream tag reports "0.38.26" in node_info.version)
-- IBC (ibc-go/v10): v10.7.0
-- Go: 1.26.7 directive in go.mod; CI runner on stable go1.27.5; local box toolchain go1.27.3 linux/amd64
+- Cosmos SDK: v0.55.2
+- CometBFT: v0.40.1
+- IBC (ibc-go/v11): v11.3.0 (includes ibc-go/v11/modules/apps/rate-limiting)
+- Go: 1.26.12 directive in go.mod; CI runner on stable go1.27.5
 - Pinned CI security scanners (L16): gosec v2.30.0, govulncheck v1.11.0 (0 @latest references)
+- Post-quantum ML-DSA keys: explicitly switched OFF while IBC is used (verified by unit test)
 
 3. WHAT EXISTS
-- x/auth | Phase 1 | working (EnableUnorderedTransactions: false) | standard SDK
-- x/vesting | Phase 1 | working (4 PeriodicVestingAccounts incl. 3-of-5 multisig Treasury Option B) | verified by validate-genesis + verify-genesis.py
-- x/bank, x/staking, x/slashing, x/distribution, x/gov, x/upgrade | Phase 1 | working (upgrade rehearsal planned in Stage 2; mainnet.DRAFT sets expedited_threshold 0.667) | verified
-- x/mint + ESICappedMintFn + esistate store (chain/app/esi_emission.go, chain/app/esi_state.go) | Phase 1 | working (L3 + L15: total_ever_minted stored in dedicated typed cosmossdk.io/collections.Item[math.Int], included in genesis export/import with bounds validation current_supply <= total_ever_minted <= 1.5B ESI) | yes (burn + export + re-import tests pass with -race)
-- AnteDecorators (chain/app/):
-  - VestingPoolRestrictionDecorator (L1): blocks MsgDelegate, MsgBeginRedelegate, MsgCreateValidator, MsgVote, MsgVoteWeighted, MsgDeposit (v1 & v1beta1) from the 4 vested pool addresses until cliff_end_time (genesis + 31,536,000s); checks every message in multi-message txs | Phase 1 | working | 100% branch tests
-  - ExpeditedGovRestrictionDecorator (L6): allows expedited MsgSubmitProposal ONLY when non-empty and EVERY message is MsgSoftwareUpgrade or MsgCancelUpgrade | Phase 1 | working | 100% branch tests
-  - ValidatorPoolNoVoteDecorator (L2): permanently blocks MsgVote & MsgVoteWeighted (v1 & v1beta1) from validator-delegation; on_chain_five_pct_cap_enabled=false until >= 20 validators | Phase 1 | working | 100% branch tests
-- IBC core + transfer (ibc, ibc-transfer, 07-tendermint, 06-solomachine) | Phase 1 | partial (ICA removed; L8 middleware confirmed, not wired yet) | module perms test
-- Removed extra SDK modules (nft, group, authz, feegrant, circuit, epochs, ica) | Removed from main | confirmed 0 references | verified
-- Operational scripts & docs:
-  - Treasury Option B (L4): node/testnet/treasury-sweep.sh (MsgFundCommunityPool only) + docs/TREASURY_SWEEP_PROCEDURE.md
-  - Validator Delegation Pool (L2): node/testnet/validator-delegate.sh (5% per-validator cap + quarterly rebalance --dry-run/tx generation, never generates votes)
-  - Incident Response (L7): docs/INCIDENT_RESPONSE.md (private verified validator alert channel, P0/P1/P2 SLAs, signed halt-and-patch runbook, Stage 2/3 rehearsal protocol, 72h post-mortem SLA)
-  - Profiles (L5): node/profiles/testnet.json and node/profiles/mainnet.DRAFT.json (marked DRAFT; expedited_threshold 0.667 added)
-  - Faucet (L12): apps/faucet/faucet.mjs + apps/faucet/faucet.test.mjs (6/6 passing in CI)
-- apps/qr-payments/ and mobile/ | Phase 2 | archived intact on branch phase2-archive (87aee82) | archived
+- Core Cosmos SDK v0.55.2 modules: x/auth (EnableUnorderedTransactions: false), x/vesting (4 PeriodicVestingAccounts incl. 3-of-5 Treasury Option B), x/bank, x/staking, x/slashing, x/distribution, x/gov (7d voting; mainnet.DRAFT expedited_threshold 0.667), x/upgrade (real v0.55 upgrade handler deleting x/params store), x/mint + ESICappedMintFn + typed esistate collections store (L3 + L15).
+- Removed modules: x/params (removed in v0.55 upgrade handler), nft, group, authz, feegrant, circuit, epochs, ica — confirmed 0 references.
+- IBC v11.3.0 + Rate-Limiting Middleware (L8): ibc, ibc-transfer, 07-tendermint, 06-solomachine wrapped with ibc-go/v11/modules/apps/rate-limiting with x/gov as sole authority (no admin keys); inflow/outflow cap & genesis persistence tests passing.
+- AnteDecorators & L17 Guards (chain/app/):
+  - Registered message wrapper CI guard (chain/app/msg_wrapper_guard_test.go): audits all 75 registered sdk.Msg types and fails CI if any new wrapper message type is added (gov proposals excepted, covered by L6).
+  - VestingPoolRestrictionDecorator (L1), ValidatorPoolNoVoteDecorator (L2), ExpeditedGovRestrictionDecorator (L6): all recursively unwrap nested messages (ante_unwrap.go) AND fail closed (reject) if ESIStateKeeper or required settings are missing; 100% branch tests.
+- Stage 2 Preparation Pack (NO servers provisioned):
+  - Docs: docs/stage2/STAGE2_PLAN.md (4 validators across >= 3 providers, 60-day gate, Days 15-30 real v0.55 upgrade + cosmos-kms cutover), docs/stage2/SERVER_SPECS_AND_COSTS.md (dedicated-CPU specs & provider cost table), docs/stage2/NON_EXPERT_SETUP_GUIDE.md (step-by-step copy-paste setup).
+  - Scripts & Monitoring: node/stage2/setup-validator.sh, node/stage2/setup-sentry.sh, node/stage2/setup-cosmos-kms.sh (replacing deprecated TMKMS), node/stage2/monitoring/{docker-compose.yml,prometheus.yml,alerts.yml}.
+- Operational scripts & docs: node/testnet/{init.sh,verify-genesis.py,treasury-sweep.sh,validator-delegate.sh,seed-stake.sh}, docs/{TOKEN_ALLOCATION.md,TREASURY_SWEEP_PROCEDURE.md,INCIDENT_RESPONSE.md}, node/profiles/{testnet.json,mainnet.DRAFT.json}, apps/faucet/{faucet.mjs,faucet.test.mjs}.
+- Phase 2 (apps/qr-payments/, mobile/): archived intact on branch phase2-archive (87aee82).
 
 4. WHAT RUNS
-- Latest GitHub Actions Run on main (CI IS GREEN):
-  - URL: https://github.com/code-war1/esichain/actions/runs/50452832283
-  - Commit: 9d148134121ded78ae42392fb6b5d74c31e06de1
+- Latest GitHub Actions Run on main (ALL 4 JOBS GREEN):
+  - URL: https://github.com/code-war1/esichain/actions/runs/50459715900
+  - Commit: 2f6c8a3e791687211527fce3b7a9124f8725c2cc
   - Overall result: PASS (completed / success)
   - Per-job breakdown:
-    - Check shell scripts: PASS (bash -n incl. treasury-sweep.sh & validator-delegate.sh; py_compile incl. verify-genesis.py & scripts/check-govulncheck.py)
-    - Build, test, and security checks: PASS (go mod verify, go build, go vet, go test -race -coverprofile, pinned gosec v2.30.0 = 0 issues, pinned govulncheck v1.11.0 via scripts/check-govulncheck.py = 0 unallowlisted advisories, arm64 cross-compile)
+    - Build, test, and security checks: PASS (go mod verify, go build, go vet, go test -race -coverprofile, L17 75-msg wrapper guard, L8 rate-limit tests, pinned gosec v2.30.0 = 0 issues, pinned govulncheck v1.11.0 = 0 unallowlisted advisories, arm64 cross-compile)
+    - Automated v0.53 -> v0.55 live x/upgrade test (L18): PASS (starts live chain on v0.53, runs txs & burn, passes MsgSoftwareUpgrade for "v0.55", swaps to v0.55 binary, deletes x/params store, confirms balances, vesting locks, total_ever_minted, and L1/L2/L6 rules all survive)
+    - Check shell scripts: PASS (bash -n on all node/testnet/*.sh, node/stage2/*.sh, scripts/*.sh; py_compile on verify-genesis.py & scripts/check-govulncheck.py)
     - Check the Node apps: PASS (node --check + 6/6 faucet unit tests)
-- Local verification (all passing on 9d14813):
-  - go build, go test -race ./..., gosec ./chain/..., python3 scripts/check-govulncheck.py, node --test apps/faucet/faucet.test.mjs, ESI_PROFILE=testnet & ESI_PROFILE=mainnet.DRAFT init.sh + validate-genesis + verify-genesis.py: ALL PASS.
-- L8 Middleware Compatibility Research (NOT wired into code):
-  - Confirmed: github.com/cosmos/ibc-apps/modules/rate-limiting/v10 at tag v10.7.0 builds cleanly with cosmos-sdk v0.53.9 + ibc-go/v10 v10.7.0 + cometbft v0.38.27 and introduces 0 new govulncheck advisories. Ready for Founder go-ahead before Osmosis integration.
+  - L8 commit run also GREEN: https://github.com/code-war1/esichain/actions/runs/50459390432
 
 5. PHASE 2 CODE FOUND
 - None on main. apps/qr-payments/ and mobile/ remain archived on branch phase2-archive (87aee82).
 
 6. SECURITY
-- Any real keys, mnemonics or passwords anywhere? None (all genesis signers, validators, and founder accounts use --keyring-backend test only).
-- Pinned CI scanners & allowlist (L16):
+- Any real keys, mnemonics or passwords anywhere? None (test keys only; Stage 2 scripts generate templates with no embedded secrets; zero servers provisioned).
+- Pinned CI scanners & allowlist (L16 + L18 improvement):
   - gosec v2.30.0: PASS (0 issues).
-  - govulncheck v1.11.0 + security/govulncheck-allowlist.json (5 reviewed upstream transitive advisories — GO-2026-4314, GO-2026-4315, GO-2026-4508 in go-ethereum P2P DoS; GO-2026-5058 in go-getter; GO-2026-5932 in openpgp — each documented with its non-reachability reason): 0 unallowlisted advisories; CI fails immediately on any new advisory.
-- Security changes since last report: L15 (typed collections store + genesis export/import validation for total_ever_minted), L16 (pinned scanners + reviewed allowlist + green CI), L1 (cliff staking/voting/validator/deposit block for 4 vested pools), L6 (expedited gov upgrade-only enforcement + 0.667 threshold in mainnet.DRAFT), L2 (permanent no-vote for validator-delegation + 5% cap script), L7 (incident response runbook).
+  - govulncheck v1.11.0 + security/govulncheck-allowlist.json: upgrading to Cosmos SDK v0.55.2 + ibc-go v11.3.0 eliminated 4 of the 5 previous upstream transitive advisories (all go-ethereum & go-getter advisories gone). Only 1 reviewed unreachable upstream advisory remains (GO-2026-5932 in golang.org/x/crypto/openpgp); CI fails immediately on any new advisory.
+- Security changes since last report: L17 (75-msg wrapper CI guard, recursive unwrapping, fail-closed L1/L2/L6 decorators), L18 (SDK v0.55.2 / CometBFT v0.40.1 / ibc-go v11.3.0 upgrade handler deleting x/params + automated CI live upgrade test + ML-DSA OFF), L8 (IBC rate-limiting middleware with x/gov authority), cosmos-kms migration replacing deprecated TMKMS.
 
 7. CHANGES SINCE LAST REPORT
-- 149a71cb582e898318af51a01f1341746c79eef0 — L15: move total_ever_minted to typed esistate collections store with genesis export/import
-- 14ff319b43634fad3fa0f1a1782c31ae0602c01a — L16: pin gosec v2.30.0 & govulncheck v1.11.0 in CI with reviewed 5-advisory allowlist
-- 25a53bf5fcce8c60b472178db4bf85a5e0b04fde — L1: add VestingPoolRestrictionDecorator blocking staking/gov msgs from vested pools until cliff end
-- 82565a1f18dec22d442388dfde3e01aac4241b19 — L6: restrict expedited gov proposals to upgrade msgs only and set expedited_threshold 0.667 in mainnet.DRAFT
-- 1dd679ef1b8ebe753db75ce9fe156efd2d757fbf — L2: add 5% cap validator-delegate.sh script and permanent ValidatorPoolNoVoteDecorator
-- 9d148134121ded78ae42392fb6b5d74c31e06de1 — L7: add docs/INCIDENT_RESPONSE.md validator alert, P0 halt-and-patch, rehearsal, and post-mortem runbook
+- de02fdb899bd3f8fe5a3b8236b32a0e6b329d257 — L17: add registered msg wrapper CI guard, recursive unwrapping, and fail-closed L1/L2/L6 decorators
+- 4a9b84a1251b1a0e0be082d59bc30252f62785a7 — L18: upgrade to Cosmos SDK v0.55.2 / CometBFT v0.40.1 / ibc-go v11.3.0 with x/upgrade handler and CI upgrade test
+- 0063ba5fd1ea0b824ab5c74b293ce2a64232e175 — L8: wire ibc-go/v11 rate-limiting middleware around ICS-20 transfer with x/gov authority and tests
+- 2f6c8a3e791687211527fce3b7a9124f8725c2cc — Stage 2 prep: add 4-validator multi-provider plan, cost table, non-expert guides, cosmos-kms scripts, and monitoring stack
 
 8. TOKENOMICS AND GENESIS IN CODE
-- Max supply, denom and decimals: 1,500,000,000 ESI EVER minted (1,500,000,000,000,000 uesi), 6 decimals (uesi), persisted in typed esistate collections store and preserved across genesis export/import (L3 + L15).
-- Genesis allocations (1.2B ESI genesis + 300M emission reserve): unchanged from Cycle 4 — ecosystem-development 300M (3-of-5, 1y cliff + 36m), treasury 240M (3-of-5 Option B, 1y cliff + 36m -> MsgFundCommunityPool), community 210M (190M 3-of-5 + 10M 2-of-3 bounty + 10M local faucet), investor-reserve 150M (3-of-5, 1y cliff + 36m), founder 120M (1y cliff + 36m), validator-delegation 120M (116.7M 3-of-5 + 3x1.1M local vals), liquidity-reserve 60M (3-of-5).
-- Genesis esistate section now records: total_ever_minted, cliff_end_time, restricted_vesting_pools (4 addresses), validator_delegation_pool (permanent no-vote), on_chain_five_pct_cap_enabled: false.
-- Profiles: testnet.json (600s unbonding, 1000-block window) vs mainnet.DRAFT.json (21d unbonding, 10,000-block window, 5% min signed, 10m jail, 0.01% downtime slash, 5% double-sign slash + tombstone, expedited_threshold 0.667, min_validators_hard_floor 20, target 30).
+- Unchanged from Cycle 5: 1,500,000,000 ESI EVER minted (6 decimals uesi), persisted in typed esistate collections store across genesis export/import (L3 + L15) AND verified to survive live v0.53 -> v0.55 x/upgrade (L18).
+- Genesis allocations (1.2B genesis + 300M emission reserve): ecosystem-development 300M (3-of-5, 1y cliff + 36m), treasury 240M (3-of-5 Option B -> MsgFundCommunityPool), community 210M (190M 3-of-5 + 10M 2-of-3 bounty + 10M local faucet), investor-reserve 150M (3-of-5, 1y cliff + 36m), founder 120M (1y cliff + 36m), validator-delegation 120M (116.7M 3-of-5 + local vals), liquidity-reserve 60M (3-of-5).
+- Profiles: testnet.json vs mainnet.DRAFT.json (21d unbonding, 10k-block window, 5% min signed, 10m jail, 0.01% downtime slash, 5% double-sign slash + tombstone, expedited_threshold 0.667, min_validators_hard_floor 20, target 30).
 
-9. CONFLICTS WITH THIS BRIEF & LOOPHOLES L1-L16 STATUS
-- Conflicts: None in core chain or genesis math.
-- Complete status of every loophole (L1-L16):
-  - L1 (Locked vesting tokens can stake/vote): DONE (25a53bf — VestingPoolRestrictionDecorator blocks MsgDelegate, MsgBeginRedelegate, MsgCreateValidator, MsgVote, MsgVoteWeighted, MsgDeposit until cliff end; 100% branch tests incl. multi-msg txs)
-  - L2 (Validator delegation pool concentration & voting): DONE (1dd679e — validator-delegate.sh 5% cap & quarterly rebalance + permanent ValidatorPoolNoVoteDecorator; on-chain 5% cap off until >= 20 validators)
+9. CONFLICTS WITH THIS BRIEF & LOOPHOLES L1-L18 STATUS
+- Conflicts: None.
+- Complete status of every loophole (L1-L18):
+  - L1 (Locked vesting tokens can stake/vote): DONE (25a53bf, hardened fail-closed & recursive in de02fdb, verified across v0.55 upgrade in 4a9b84a)
+  - L2 (Validator delegation pool concentration & voting): DONE (1dd679e, hardened fail-closed & recursive in de02fdb, verified across v0.55 upgrade in 4a9b84a)
   - L3 (Supply cap counted current supply): DONE (2956cef, upgraded by L15 in 149a71c)
-  - L4 (Treasury Option B sweep risk): DONE (682cd4f — 3-of-5 multisig + treasury-sweep.sh MsgFundCommunityPool only)
-  - L5 (Testnet short unbonding/slashing windows): DONE as DRAFT (f27d418, updated with expedited_threshold 0.667 in 82565a1)
-  - L6 (Expedited 1-day proposals): DONE (82565a1 — expedited_threshold 0.667 in mainnet.DRAFT + ExpeditedGovRestrictionDecorator allowing only MsgSoftwareUpgrade/MsgCancelUpgrade; multi-msg tests pass)
-  - L7 (No emergency brake after x/circuit removal): DONE (9d14813 — docs/INCIDENT_RESPONSE.md written; rehearsal scheduled on Stage 2 & Stage 3 testnets)
-  - L8 (IBC transfers have no limits): COMPATIBILITY CONFIRMED, NOT WIRED YET (github.com/cosmos/ibc-apps/modules/rate-limiting/v10@v10.7.0 builds cleanly on SDK v0.53.9 + ibc-go v10.7.0 with 0 new govulncheck advisories; wire in before Osmosis)
-  - L9 (Single test keys for founder & validators): PENDING (Before mainnet — hardware wallets + TMKMS/Horcrux + sentry nodes in Stage 2 plan)
-  - L10 (Emission assumes 2s blocks): MEASURED ON LOCAL TESTNET (2.00s 1-val, 2.29s 3-val; final blocks_per_year calibrated from Stage 2 & Stage 3 testnets)
-  - L11 (5 upstream Cosmos SDK/IBC advisories): ONGOING (tracked in security/govulncheck-allowlist.json; upgrade when upstream patches release)
-  - L12 (Faucet XFF spoofing, wildcard CORS, per-address limit): DONE (6bd8ef5 — hardened + 6 unit tests passing in CI)
-  - L13 (Few validators at launch): PENDING (Before mainnet — encoded in mainnet.DRAFT.json: floor 20, target 30, <=10%/validator, <=33.3%/host-cloud-country)
-  - L14 (Code written by AI): ONGOING (independent review every cycle, green CI scans, pre-mainnet audit contest + bug bounty)
-  - L15 (Minted total lost on genesis export/import): DONE (149a71c — typed esistate collections store + genesis export/import + bounds validation + export/re-import tests)
-  - L16 (CI red & scanners unpinned): DONE (14ff319 — gosec v2.30.0 & govulncheck v1.11.0 pinned, 5-advisory allowlist + check-govulncheck.py, CI GREEN on main at run 50452832283)
+  - L4 (Treasury Option B sweep risk): DONE (682cd4f)
+  - L5 (Testnet short unbonding/slashing windows): DONE as DRAFT (f27d418, updated 82565a1)
+  - L6 (Expedited 1-day proposals): DONE (82565a1, hardened fail-closed & recursive in de02fdb, verified across v0.55 upgrade in 4a9b84a)
+  - L7 (No emergency brake): DONE (9d14813 — docs/INCIDENT_RESPONSE.md; rehearsal in Stage 2 & Stage 3)
+  - L8 (IBC transfers have no limits): DONE (0063ba5 — ibc-go/v11/modules/apps/rate-limiting wired around ICS-20 transfer with x/gov authority + tests)
+  - L9 (Single test keys for founder & validators): PENDING (Before mainnet — cosmos-kms scripts & sentry setup ready in node/stage2/)
+  - L10 (Emission assumes 2s blocks): MEASURED ON LOCAL TESTNET (2.00s 1-val, 2.29s 3-val; final blocks_per_year calibrated from 60-day Stage 2 & 90-day Stage 3)
+  - L11 (Upstream Cosmos SDK/IBC advisories): ONGOING — reduced from 5 down to 1 (GO-2026-5932 openpgp) after SDK v0.55.2 / ibc-go v11.3.0 upgrade
+  - L12 (Faucet XFF spoofing, wildcard CORS, per-address limit): DONE (6bd8ef5)
+  - L13 (Few validators at launch): PENDING (Before mainnet — floor 20, target 30 encoded in mainnet.DRAFT.json)
+  - L14 (Code written by AI): ONGOING (independent review each cycle, green CI, pre-mainnet audit contest + bug bounty)
+  - L15 (Minted total lost on genesis export/import): DONE (149a71c, verified across v0.55 upgrade in 4a9b84a)
+  - L16 (CI red & scanners unpinned): DONE (14ff319, CI GREEN at run 50459715900)
+  - L17 (Top-level-only msg checks & fail-open risk): DONE (de02fdb — 75-msg wrapper CI guard, recursive unwrapping, fail-closed L1/L2/L6 decorators, 100% branch tests)
+  - L18 (Untested upgrades & TMKMS deprecation): DONE (4a9b84a — real v0.55 x/upgrade handler deleting x/params, ML-DSA OFF, automated live v0.53 -> v0.55 upgrade test passing in CI; cosmos-kms scripts ready in 2f6c8a3)
 
 10. KEY FILES
-- Chain app & state: chain/app/app.go, chain/app/app_config.go, chain/app/esi_emission.go, chain/app/esi_state.go, chain/app/esi_ante.go, chain/app/ibc.go
-- Tests: chain/app/esi_emission_test.go, chain/app/esi_state_test.go, chain/app/esi_ante_test.go, apps/faucet/faucet.test.mjs
+- Chain app, upgrade, ante & IBC: chain/app/{app.go,app_config.go,esi_emission.go,esi_state.go,ante_unwrap.go,ante_vesting.go,ante_validator_pool.go,ante_expedited.go,upgrade_v055.go,ibc.go}
+- Tests: chain/app/{esi_emission_test.go,esi_state_test.go,ante_unwrap_test.go,ante_vesting_test.go,ante_validator_pool_test.go,ante_expedited_test.go,msg_wrapper_guard_test.go,upgrade_v055_test.go,ibc_ratelimit_test.go}, scripts/test-upgrade-v055.sh, apps/faucet/faucet.test.mjs
 - Security & CI: .github/workflows/ci.yml, security/govulncheck-allowlist.json, scripts/check-govulncheck.py
-- Docs & profiles: docs/TOKEN_ALLOCATION.md, docs/TREASURY_SWEEP_PROCEDURE.md, docs/INCIDENT_RESPONSE.md, node/profiles/testnet.json, node/profiles/mainnet.DRAFT.json
-- Scripts: node/testnet/init.sh, node/testnet/verify-genesis.py, node/testnet/treasury-sweep.sh, node/testnet/validator-delegate.sh, node/testnet/seed-stake.sh
+- Stage 2 Prep: docs/stage2/{STAGE2_PLAN.md,SERVER_SPECS_AND_COSTS.md,NON_EXPERT_SETUP_GUIDE.md}, node/stage2/{setup-validator.sh,setup-sentry.sh,setup-cosmos-kms.sh}, node/stage2/monitoring/{docker-compose.yml,prometheus.yml,alerts.yml}
 
 11. PROBLEMS AND QUESTIONS
-- Decisions needed from Founder before provisioning Stage 2 or wiring L8:
-  1. Stage 2 Private Testnet approval: confirm the 60-day Stage 2 plan below and hosting budget (~$200-$400/month) before provisioning any servers.
-  2. L8 timing: confirm whether to wire github.com/cosmos/ibc-apps/modules/rate-limiting/v10@v10.7.0 now or during Stage 3 (before Osmosis).
-  3. Open brief items: final bug bounty pool size (currently 10M ESI placeholder), private bug-reporting channel, staged investor rounds (3%/4%/3%), and real multi-sig key holders before mainnet.
+- No technical blockers; CI is green across all 4 jobs.
+- Waiting on Founder when ready:
+  1. Rent the Stage 2 servers per docs/stage2/SERVER_SPECS_AND_COSTS.md (4 dedicated-CPU validators across >= 3 providers + sentries + monitoring) and let us know when they are ready.
+  2. Open brief items before Stage 3/mainnet: final bug bounty pool size (10M ESI placeholder), private bug-reporting channel, staged investor rounds (3%/4%/3%), and real multi-sig key holders.
 
-12. PROPOSED NEXT STEPS — FULL STAGE 2 PRIVATE TESTNET PLAN (PROPOSAL ONLY; NOT STARTED)
-- Launch Gate Schedule (time-tested, no fixed dates):
-  - Stage 2 Private Testnet: >= 60 continuous days running, zero unplanned halts/forks, 1 rehearsed x/upgrade, 1 rehearsed slashing event, real block time/gas/costs measured.
-  - Stage 3 Public Testnet: >= 90 continuous days running, outside validators & users, bug bounty live, incident plan rehearsed, 0 critical/high bugs open in last 30 days.
-  - Audit Gate: Pre-mainnet audit contest completed, all critical & high findings fixed and re-checked.
-  - Stage 4 Guarded Mainnet (first 90 days): low IBC rate limits (L8), no Osmosis pool until 30 days stable, founder & pool votes restricted (L1, L2); then Full Mainnet raising limits step by step via governance.
-- Stage 2 Topology & Security (3-5 Validators):
-  - 5 validators distributed across 3-5 separate cloud/bare-metal providers and regions (e.g., Hetzner DE/FI, DigitalOcean/Vultr EU, OVH/Scaleway, AWS/GCP) so no single provider exceeds 33% voting power.
-  - Sentry architecture: 1-2 public sentry nodes per validator; validators run with pex=false, private P2P peering only to their own sentries, and RPC/API ports closed.
-  - Remote signing (L9): every validator uses TMKMS (or Horcrux) over an encrypted link with isolated signing keys (stepping stone to hardware HSM for mainnet).
-  - Monitoring & alerting: Prometheus + Grafana + Alertmanager tracking block height, missed blocks, peer count, block-time histogram, disk/RAM/CPU, wired to the private verified validator alert channel (docs/INCIDENT_RESPONSE.md).
-- 60-Day Rehearsal & Measurement Plan:
-  - Days 1-14: Launch genesis with testnet profile, verify all 5 validators + sentries + TMKMS + monitoring, run 3-of-5 Treasury Option B treasury-sweep.sh dry-run and validator-delegate.sh 5% cap dry-run.
-  - Days 15-30: Rehearse a full x/upgrade via 7-day governance proposal (MsgSoftwareUpgrade) across all 5 validators, plus rollback drill.
-  - Days 31-45: Rehearse slashing & jailing (controlled downtime jail + unjail on 1 validator; double-sign tombstone on a disposable 6th validator) AND rehearse the L7 P0 halt-and-patch incident runbook.
-  - Days 46-60: Continuous stability soak; measure 60-day multi-validator average block time to calibrate mainnet.DRAFT.json blocks_per_year (L10); measure gas/fee usage, state growth (GB/month), and actual monthly infrastructure cost (est. ~$200-$400/month total for 5 validators + sentries + monitoring).
-- Exit Criteria to Advance to Stage 3 (90-Day Public Testnet):
-  - 60 consecutive days with zero unplanned halts or forks, published transcripts of the upgrade/slashing/incident drills, calibrated blocks_per_year and cost/gas report, and Founder sign-off.
+12. PROPOSED NEXT STEPS
+1. Await independent reviewer check of Cycle 6 (L17, L18, L8, and Stage 2 prep) against commit 2f6c8a3 and this report.
+2. Once the Founder rents the Stage 2 servers and gives the go-ahead, launch the 60-day Stage 2 Private Testnet using docs/stage2/NON_EXPERT_SETUP_GUIDE.md and node/stage2/ scripts:
+   - Days 1-14: Launch 4 validators across >= 3 providers with sentries & Prometheus/Grafana monitoring; run Treasury sweep & 5% delegation dry-runs.
+   - Days 15-30: Execute the real v0.53 -> v0.55 x/upgrade governance proposal and cut every validator over to cosmos-kms.
+   - Days 31-45: Rehearse downtime jailing, double-sign tombstoning (on disposable 5th validator), and the L7 P0 incident halt-and-patch drill.
+   - Days 46-60: Continuous stability soak and report gas/transfer, state growth, missed blocks, server cost/validator, 24h spam-fill cost, and calibrated blocks_per_year for mainnet.DRAFT.json.
