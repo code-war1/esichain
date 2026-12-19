@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"cosmossdk.io/log"
+	"cosmossdk.io/log/v2"
 	dbm "github.com/cosmos/cosmos-db"
 	codectypes "github.com/cosmos/cosmos-sdk/codec/types"
 	simtestutil "github.com/cosmos/cosmos-sdk/testutil/sims"
@@ -49,6 +49,9 @@ var allowedNonMsgAnyFields = map[string]map[string]string{
 	},
 	"/cosmos.staking.v1beta1.MsgCreateValidator": {
 		"Pubkey": "cryptotypes.PubKey interface",
+	},
+	"/cosmos.staking.v1beta1.MsgRotateConsPubKey": {
+		"NewPubkey": "cryptotypes.PubKey interface (v0.55 validator consensus key rotation)",
 	},
 	"/cosmos.evidence.v1beta1.MsgSubmitEvidence": {
 		"Evidence": "exported.Evidence interface",

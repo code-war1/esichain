@@ -460,7 +460,13 @@ func collectGenFiles(
 		genFile := nodeConfig.GenesisFile()
 
 		// overwrite each validator's genesis file to have a canonical genesis time
-		if err := genutil.ExportGenesisFileWithTime(genFile, chainID, nil, appState, genTime); err != nil {
+		appGen, err := genutiltypes.AppGenesisFromFile(genFile)
+		if err != nil {
+			return err
+		}
+		appGen.ChainID = chainID
+		appGen.AppState = appState
+		if err := genutil.ExportGenesisFileWithTime(genFile, appGen, genTime); err != nil {
 			return err
 		}
 	}
