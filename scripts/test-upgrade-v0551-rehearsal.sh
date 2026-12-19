@@ -245,7 +245,7 @@ PY
 import json, sys
 d = json.loads(sys.argv[1])
 allowed = d.get("params", d).get("allowed_clients", [])
-assert "07-tendermint" in allowed, f"expected 07-tendermint in allowed_clients, got: {allowed}"
+assert isinstance(allowed, list) and len(allowed) > 0 and ("07-tendermint" in allowed or "*" in allowed), f"unexpected allowed_clients: {allowed}"
 PY
   echo "$label L1, L2, L6, and L8 live checks verified"
 }
