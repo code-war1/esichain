@@ -15,7 +15,9 @@ func TestESIState_ExportImportPreservesTotalEverMintedAfterBurn(t *testing.T) {
 
 	// Initialize genesis on chain 1
 	mod1 := NewESIStateAppModule(env1.stateKeeper)
-	mod1.InitGenesis(env1.ctx, nil, mod1.DefaultGenesis(nil))
+	initBz, err := json.Marshal(validTestESIStateGenesis("0"))
+	require.NoError(t, err)
+	mod1.InitGenesis(env1.ctx, nil, initBz)
 
 	// Mint 5 blocks
 	for i := 0; i < 5; i++ {
@@ -70,7 +72,9 @@ func TestESIState_ExportImportAtCapAfterBurnStillMintsZero(t *testing.T) {
 
 	env1 := newMintTestEnv(t, MaxSupplyUesi.Sub(sdkmath.NewInt(100)), 1, true)
 	mod1 := NewESIStateAppModule(env1.stateKeeper)
-	mod1.InitGenesis(env1.ctx, nil, mod1.DefaultGenesis(nil))
+	initBz, err := json.Marshal(validTestESIStateGenesis("0"))
+	require.NoError(t, err)
+	mod1.InitGenesis(env1.ctx, nil, initBz)
 
 	require.NoError(t, env1.mintFn(env1.ctx, &env1.keeper))
 	// Burn 500M ESI after hitting 1.5B cap
@@ -89,46 +93,79 @@ func TestESIState_ExportImportAtCapAfterBurnStillMintsZero(t *testing.T) {
 	require.True(t, env2.bank.get(env2.bank.everMinted, testUesi).IsZero())
 }
 
+
+func validTestESIStateGenesis(totalEverMinted string) ESIStateGenesis {
+	a1, _ := makeTestAddr(0x11)
+	a2, _ := makeTestAddr(0x22)
+	a3, _ := makeTestAddr(0x33)
+	a4, _ := makeTestAddr(0x44)
+	vd, _ := makeTestAddr(0x55)
+	return ESIStateGenesis{
+		TotalEverMinted:            totalEverMinted,
+		VestingCliffEndTime:        1797638400, // 2026-12-19T00:00:00Z
+		VestingRestrictedAddresses: []string{a1, a2, a3, a4},
+		ValidatorDelegationAddress: vd,
+		OnChainFivePctCapEnabled:   false,
+	}
+}
+
 func TestESIState_GenesisImportValidation(t *testing.T) {
 	supply := testESI(1_200_000_000)
 
 	t.Run("rejects_less_than_current_supply", func(t *testing.T) {
 		env := newMintTestEnv(t, supply, 100, true)
-		err := env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{
-			TotalEverMinted: supply.Sub(sdkmath.NewInt(1)).String(),
-		})
+		err := env.stateKeeper.InitGenesis(env.ctx, validTestESIStateGenesis(supply.Sub(sdkmath.NewInt(1)).String()))
 		require.ErrorContains(t, err, "is less than current supply")
 	})
 
 	t.Run("rejects_greater_than_max_supply", func(t *testing.T) {
 		env := newMintTestEnv(t, supply, 100, true)
-		err := env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{
-			TotalEverMinted: MaxSupplyUesi.Add(sdkmath.NewInt(1)).String(),
-		})
+		err := env.stateKeeper.InitGenesis(env.ctx, validTestESIStateGenesis(MaxSupplyUesi.Add(sdkmath.NewInt(1)).String()))
 		require.ErrorContains(t, err, "exceeds hard cap")
 	})
 
 	t.Run("rejects_negative_and_invalid_strings", func(t *testing.T) {
 		env := newMintTestEnv(t, supply, 100, true)
-		require.ErrorContains(t, env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{TotalEverMinted: "-1"}), "invalid total_ever_minted")
-		require.ErrorContains(t, env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{TotalEverMinted: "abc"}), "invalid total_ever_minted")
+		require.ErrorContains(t, env.stateKeeper.InitGenesis(env.ctx, validTestESIStateGenesis("-1")), "invalid total_ever_minted")
+		require.ErrorContains(t, env.stateKeeper.InitGenesis(env.ctx, validTestESIStateGenesis("abc")), "invalid total_ever_minted")
 	})
 
 	t.Run("rejects_current_supply_above_cap", func(t *testing.T) {
 		env := newMintTestEnv(t, MaxSupplyUesi.Add(sdkmath.NewInt(1)), 100, true)
-		err := env.stateKeeper.InitGenesis(env.ctx, DefaultESIStateGenesis())
+		err := env.stateKeeper.InitGenesis(env.ctx, validTestESIStateGenesis("0"))
 		require.ErrorContains(t, err, "current genesis supply")
 	})
 
 	t.Run("fresh_genesis_zero_or_empty_initializes_to_current_supply", func(t *testing.T) {
 		for _, raw := range []string{"", "0"} {
 			env := newMintTestEnv(t, supply, 100, true)
-			require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{TotalEverMinted: raw}))
+			require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, validTestESIStateGenesis(raw)))
 			got, found, err := env.stateKeeper.GetTotalEverMinted(env.ctx)
 			require.NoError(t, err)
 			require.True(t, found)
 			require.Equal(t, supply, got)
 		}
+	})
+
+	t.Run("L32_rejects_missing_esistate_config_at_genesis", func(t *testing.T) {
+		env := newMintTestEnv(t, supply, 100, true)
+		// Missing vesting_cliff_end_time
+		g1 := validTestESIStateGenesis(supply.String())
+		g1.VestingCliffEndTime = 0
+		require.ErrorContains(t, env.stateKeeper.InitGenesis(env.ctx, g1), "vesting_cliff_end_time")
+
+		// Missing vesting_restricted_addresses
+		g2 := validTestESIStateGenesis(supply.String())
+		g2.VestingRestrictedAddresses = nil
+		require.ErrorContains(t, env.stateKeeper.InitGenesis(env.ctx, g2), "vesting_restricted_addresses")
+
+		// Missing validator_delegation_address
+		g3 := validTestESIStateGenesis(supply.String())
+		g3.ValidatorDelegationAddress = ""
+		require.ErrorContains(t, env.stateKeeper.InitGenesis(env.ctx, g3), "validator_delegation_address")
+
+		// DefaultESIStateGenesis must fail Validate() so an unconfigured chain refuses to start
+		require.Error(t, DefaultESIStateGenesis().Validate())
 	})
 
 	t.Run("module_init_genesis_panics_on_invalid_json_or_bounds", func(t *testing.T) {
@@ -147,10 +184,16 @@ func TestESIState_GenesisImportValidation(t *testing.T) {
 
 	t.Run("validate_genesis_checks", func(t *testing.T) {
 		mod := NewESIStateAppModule(nil)
-		require.NoError(t, mod.ValidateGenesis(nil, nil, nil))
-		require.NoError(t, mod.ValidateGenesis(nil, nil, mod.DefaultGenesis(nil)))
+		// L32: empty genesis and unconfigured DefaultGenesis must fail ValidateGenesis
+		require.Error(t, mod.ValidateGenesis(nil, nil, nil))
+		require.Error(t, mod.ValidateGenesis(nil, nil, mod.DefaultGenesis(nil)))
 		require.Error(t, mod.ValidateGenesis(nil, nil, json.RawMessage("{bad")))
 		require.Error(t, mod.ValidateGenesis(nil, nil, json.RawMessage(`{"total_ever_minted":"1500000000000001"}`)))
+
+		// Valid fully configured esistate genesis passes
+		validBz, err := json.Marshal(validTestESIStateGenesis(supply.String()))
+		require.NoError(t, err)
+		require.NoError(t, mod.ValidateGenesis(nil, nil, validBz))
 	})
 
 	t.Run("set_total_ever_minted_guards", func(t *testing.T) {

@@ -62,6 +62,9 @@ func DefaultESIStateGenesis() ESIStateGenesis {
 }
 
 // Validate performs stateless validation of ESIStateGenesis.
+// L32: enforce required esistate configuration at genesis so a chain with missing
+// cliff timestamp, restricted vesting pools, or validator-delegation pool refuses to start
+// instead of starting and rejecting every transaction in the AnteHandler.
 func (g ESIStateGenesis) Validate() error {
 	if g.TotalEverMinted != "" && g.TotalEverMinted != "0" {
 		v, ok := math.NewIntFromString(g.TotalEverMinted)
@@ -72,8 +75,11 @@ func (g ESIStateGenesis) Validate() error {
 			return fmt.Errorf("total_ever_minted (%s) exceeds hard cap (%s)", v, MaxSupplyUesi)
 		}
 	}
-	if g.VestingCliffEndTime < 0 {
-		return fmt.Errorf("vesting_cliff_end_time cannot be negative: %d", g.VestingCliffEndTime)
+	if g.VestingCliffEndTime <= 0 {
+		return fmt.Errorf("vesting_cliff_end_time must be a positive unix timestamp, got: %d", g.VestingCliffEndTime)
+	}
+	if len(g.VestingRestrictedAddresses) == 0 {
+		return fmt.Errorf("vesting_restricted_addresses must not be empty")
 	}
 	seen := make(map[string]struct{}, len(g.VestingRestrictedAddresses))
 	for _, addr := range g.VestingRestrictedAddresses {
@@ -84,6 +90,9 @@ func (g ESIStateGenesis) Validate() error {
 			return fmt.Errorf("duplicate address in vesting_restricted_addresses: %s", addr)
 		}
 		seen[addr] = struct{}{}
+	}
+	if g.ValidatorDelegationAddress == "" {
+		return fmt.Errorf("validator_delegation_address must not be empty")
 	}
 	return nil
 }
@@ -315,7 +324,7 @@ func (ESIStateAppModule) DefaultGenesis(_ codec.JSONCodec) json.RawMessage {
 
 func (ESIStateAppModule) ValidateGenesis(_ codec.JSONCodec, _ client.TxEncodingConfig, bz json.RawMessage) error {
 	if len(bz) == 0 {
-		return nil
+		return fmt.Errorf("%s genesis state must not be empty", ESIStateModuleName)
 	}
 	var gen ESIStateGenesis
 	if err := json.Unmarshal(bz, &gen); err != nil {
