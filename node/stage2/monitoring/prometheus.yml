@@ -1,0 +1,47 @@
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  # Replace VAL1_IP..VAL4_IP and SENTRY1_IP..SENTRY4_IP with your rented Stage 2 private/VPN IPs.
+  - job_name: 'esi-validators-cometbft'
+    static_configs:
+      - targets:
+          - 'VAL1_IP:26660'
+          - 'VAL2_IP:26660'
+          - 'VAL3_IP:26660'
+          - 'VAL4_IP:26660'
+        labels:
+          role: 'validator'
+          network: 'esi-stage2-private'
+
+  - job_name: 'esi-sentries-cometbft'
+    static_configs:
+      - targets:
+          - 'SENTRY1_IP:26660'
+          - 'SENTRY2_IP:26660'
+          - 'SENTRY3_IP:26660'
+          - 'SENTRY4_IP:26660'
+        labels:
+          role: 'sentry'
+          network: 'esi-stage2-private'
+
+  - job_name: 'esi-node-exporter'
+    static_configs:
+      - targets:
+          - 'VAL1_IP:9100'
+          - 'VAL2_IP:9100'
+          - 'VAL3_IP:9100'
+          - 'VAL4_IP:9100'
+          - 'SENTRY1_IP:9100'
+          - 'SENTRY2_IP:9100'
+          - 'SENTRY3_IP:9100'
+          - 'SENTRY4_IP:9100'

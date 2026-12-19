@@ -97,3 +97,15 @@ esichaind genesis gentx validator 1000000uesi --chain-id <chain-id> --moniker <n
 Run `become-validator.sh`, or `esichaind tx staking create-validator validator.json --from validator --gas auto --gas-prices 0.005uesi`.
 
 ---
+
+---
+
+## 4. Remote Signing (`cosmos-kms`) & Stage 2 Production Topology
+
+> **Important (Cosmos SDK v0.55+):** TMKMS is deprecated starting with Cosmos SDK v0.55 / CometBFT v0.40. All ESI Chain validators MUST use **`cosmos-kms`** for isolated remote signing on v0.55+.
+
+For the full 4-validator, multi-provider Stage 2 Private Testnet topology (dedicated-CPU servers, sentry nodes with `pex = false`, `cosmos-kms` remote signing, and Prometheus/Grafana monitoring), see:
+- [Stage 2 Private Testnet Plan](stage2/STAGE2_PLAN.md)
+- [Server Specs & Provider Cost Table](stage2/SERVER_SPECS_AND_COSTS.md)
+- [Non-Expert Step-by-Step Setup Guide](stage2/NON_EXPERT_SETUP_GUIDE.md)
+- Setup scripts: `node/stage2/setup-validator.sh`, `node/stage2/setup-sentry.sh`, `node/stage2/setup-cosmos-kms.sh`

@@ -53,7 +53,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Syntax check
         run: |
-          for f in node/testnet/*.sh node/home-node/*.sh scripts/*.sh; do
+          for f in node/testnet/*.sh node/home-node/*.sh node/stage2/*.sh scripts/*.sh; do
             bash -n "$f"
           done
       - name: Python syntax check
