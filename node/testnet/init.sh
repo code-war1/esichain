@@ -294,6 +294,7 @@ for i in $(seq 0 $((N-1))); do
      --api $((BASE_API_PORT+i)) \
      --grpc $((BASE_GRPC_PORT+2*i)) \
      --peers "$PEERS"
+  python3 "$DIR/../stage2/set-mempool-limits.py" "$H/config/config.toml" 67108864
 done
 echo "Initialised $N validator(s). Chain ID: $CHAIN_ID"
 echo "Node 0: RPC http://127.0.0.1:$BASE_RPC_PORT  REST http://127.0.0.1:$BASE_API_PORT"
