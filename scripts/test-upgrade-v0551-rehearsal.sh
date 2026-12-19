@@ -169,7 +169,8 @@ verify_l1_l2_l6_l8() {
   out=$("$bin" tx staking delegate "$VAL0_OPER" 1000000uesi     --from founder --keyring-backend test --home "$KR"     --chain-id "$CHAIN_ID" --node "$RPC_URL"     --gas 200000 --fees 2000uesi -y --output json 2>&1 || true)
   echo "$out" | grep -qi "before cliff end" || { echo "FAIL ($label L1): expected 'before cliff end', got: $out" >&2; exit 1; }
 
-  # L29 (F-01): broadcast an UPPERCASE bech32 (ESI1...) MsgDelegate from founder vesting pool and assert rejection
+  # L29 (F-01): broadcast an UPPERCASE bech32 (ESI1...) MsgDelegate from founder vesting pool on the new (post-rehearsal) binary and assert rejection
+  if [ "$label" = "post-rehearsal" ]; then
   UPPER_FOUNDER_ADDR="${FOUNDER_ADDR^^}"
   "$bin" tx staking delegate "$VAL0_OPER" 1000000uesi \
     --from founder --keyring-backend test --home "$KR" \
@@ -188,6 +189,7 @@ PY
   out=$("$bin" tx broadcast "$TMPDIR/l29-upper-signed.json" \
     --node "$RPC_URL" --broadcast-mode sync --output json 2>&1 || true)
   echo "$out" | grep -qi "before cliff end" || { echo "FAIL ($label L29 uppercase ESI1...): expected 'before cliff end', got: $out" >&2; exit 1; }
+  fi
 
   "$bin" tx gov vote 1 yes --from "$VALDEL_ADDR"     --generate-only --chain-id "$CHAIN_ID" --node "$RPC_URL"     --gas 200000 --fees 2000uesi > "$TMPDIR/l2-unsigned.json"
   read -r VALDEL_ACC_NUM VALDEL_SEQ <<< $("$bin" query auth account "$VALDEL_ADDR" --node "$RPC_URL" --output json | python3 -c "
