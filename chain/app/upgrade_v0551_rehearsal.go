@@ -10,6 +10,8 @@ import (
 	"github.com/cosmos/cosmos-sdk/types/module"
 	vestingtypes "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
 	upgradetypes "github.com/cosmos/cosmos-sdk/x/upgrade/types"
+	ibcclienttypes "github.com/cosmos/ibc-go/v11/modules/core/02-client/types"
+	ibcexported "github.com/cosmos/ibc-go/v11/modules/core/exported"
 )
 
 // UpgradeV0551RehearsalName is the small, real on-chain x/upgrade plan name
@@ -41,6 +43,10 @@ func (app *App) v0551RehearsalUpgradeHandler(
 
 	if err := app.backfillTreasuryAddressOnUpgrade(ctx); err != nil {
 		return nil, err
+	}
+
+	if app.IBCKeeper != nil {
+		app.IBCKeeper.ClientKeeper.SetParams(sdk.UnwrapSDKContext(ctx), ibcclienttypes.NewParams(ibcexported.Tendermint))
 	}
 
 	if err := app.verifyESIStateForRehearsal(ctx, plan.Name); err != nil {

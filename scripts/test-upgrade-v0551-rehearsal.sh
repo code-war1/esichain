@@ -107,6 +107,8 @@ gp["voting_period"] = "12s"
 gp["expedited_voting_period"] = "8s"
 gp["min_deposit"] = [{"denom": "uesi", "amount": "1000000"}]
 gp["expedited_min_deposit"] = [{"denom": "uesi", "amount": "1000000"}]
+if "ibc" in g["app_state"] and "client_genesis" in g["app_state"]["ibc"]:
+    g["app_state"]["ibc"]["client_genesis"].setdefault("params", {})["allowed_clients"] = ["07-tendermint"]
 json.dump(g, open(gen_path, "w"), indent=2)
 
 cfg = open(cfg_path).read()
