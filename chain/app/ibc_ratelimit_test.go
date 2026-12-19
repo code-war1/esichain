@@ -11,6 +11,7 @@ import (
 	simtestutil "github.com/cosmos/cosmos-sdk/testutil/sims"
 	sdk "github.com/cosmos/cosmos-sdk/types"
 	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
 	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
 	ratelimitkeeper "github.com/cosmos/ibc-go/v11/modules/apps/rate-limiting/keeper"
 	ratelimittypes "github.com/cosmos/ibc-go/v11/modules/apps/rate-limiting/types"
@@ -351,4 +352,88 @@ func TestL8_IBCV2TransferRouteRateLimited(t *testing.T) {
 	)
 	recvRes := v2Route.OnRecvPacket(ctx, "07-tendermint-1", clientID, 1, recvPayload, sdk.AccAddress(senderAcc))
 	require.Equal(t, channeltypesv2.PacketStatus_Failure, recvRes.Status, "IBC v2 inbound transfer exceeding configured rate limit must fail")
+}
+
+// TestL8_AllowedClientsTendermintOnly verifies F-14:
+// 07-tendermint light client is registered, and 06-solomachine is NOT registered.
+func TestL8_AllowedClientsTendermintOnly(t *testing.T) {
+	testApp := New(
+		log.NewNopLogger(),
+		dbm.NewMemDB(),
+		nil,
+		true,
+		simtestutil.NewAppOptionsWithFlagHome(t.TempDir()),
+	)
+	ctx := testApp.NewUncachedContext(false, cmtproto.Header{Height: 1})
+	testApp.IBCKeeper.ClientKeeper.SetParams(ctx, clienttypes.NewParams("07-tendermint"))
+	_, errTM := testApp.IBCKeeper.ClientKeeper.Route(ctx, "07-tendermint-0")
+	require.NoError(t, errTM, "07-tendermint light client must be registered")
+	_, errSolo := testApp.IBCKeeper.ClientKeeper.Route(ctx, "06-solomachine-0")
+	require.Error(t, errSolo, "06-solomachine light client must NOT be registered (F-14)")
+}
+
+// TestL8_EndToEnd_MsgTransfer_V1_RateLimited exercises the real ICS-20 TransferKeeper.Transfer
+// MsgServer path -> rateLimitMiddleware.SendPacket and confirms an over-limit MsgTransfer
+// is rejected with ratelimittypes.ErrQuotaExceeded (F-02).
+func TestL8_EndToEnd_MsgTransfer_V1_RateLimited(t *testing.T) {
+	testApp := New(
+		log.NewNopLogger(),
+		dbm.NewMemDB(),
+		nil,
+		true,
+		simtestutil.NewAppOptionsWithFlagHome(t.TempDir()),
+	)
+	ctx := testApp.NewUncachedContext(false, cmtproto.Header{
+		Height: 10,
+		Time:   time.Date(2026, 12, 19, 17, 0, 0, 0, time.UTC),
+	})
+
+	const channelID = "channel-0"
+	require.NoError(t, testApp.BankKeeper.SetParams(ctx, banktypes.DefaultParams()))
+	testApp.TransferKeeper.SetParams(ctx, ibctransfertypes.DefaultParams())
+	testApp.IBCKeeper.ClientKeeper.SetParams(ctx, clienttypes.NewParams("07-tendermint"))
+	testApp.IBCKeeper.ChannelKeeper.SetNextSequenceSend(ctx, ibctransfertypes.PortID, channelID, 1)
+	testApp.IBCKeeper.ChannelKeeper.SetChannel(ctx, ibctransfertypes.PortID, channelID, channeltypes.Channel{
+		State:          channeltypes.OPEN,
+		Ordering:       channeltypes.UNORDERED,
+		Counterparty:   channeltypes.NewCounterparty(ibctransfertypes.PortID, "channel-1"),
+		ConnectionHops: []string{"connection-0"},
+		Version:        ibctransfertypes.V1,
+	})
+	testApp.RateLimitKeeper.InitGenesis(ctx, *ratelimittypes.DefaultGenesis())
+
+	// Fund sender with 100,000,000 uesi and total supply 1,000,000,000 uesi (1% cap = 10,000,000 uesi)
+	senderStr, _ := makeTestAddr(0x55)
+	senderBz, err := testApp.AuthKeeper.AddressCodec().StringToBytes(senderStr)
+	require.NoError(t, err)
+	receiverStr, _ := makeTestAddr(0x66)
+
+	require.NoError(t, testApp.BankKeeper.MintCoins(ctx, "mint", sdk.NewCoins(sdk.NewCoin(ESIBondDenom, math.NewInt(1_000_000_000)))))
+	require.NoError(t, testApp.BankKeeper.SendCoinsFromModuleToAccount(ctx, "mint", sdk.AccAddress(senderBz), sdk.NewCoins(sdk.NewCoin(ESIBondDenom, math.NewInt(100_000_000)))))
+
+	govAddr := authtypes.NewModuleAddress(govtypes.ModuleName).String()
+	rlMsgServer := ratelimitkeeper.NewMsgServerImpl(testApp.RateLimitKeeper)
+	_, err = rlMsgServer.AddRateLimit(ctx, &ratelimittypes.MsgAddRateLimit{
+		Signer:            govAddr,
+		Denom:             ESIBondDenom,
+		ChannelOrClientId: channelID,
+		MaxPercentSend:    math.NewInt(1),
+		MaxPercentRecv:    math.NewInt(1),
+		DurationHours:     24,
+	})
+	require.NoError(t, err)
+
+	// Send MsgTransfer for 15,000,000 uesi (> 1% cap of 10,000,000 uesi) through TransferKeeper.Transfer
+	_, err = testApp.TransferKeeper.Transfer(ctx, ibctransfertypes.NewMsgTransfer(
+		ibctransfertypes.PortID,
+		channelID,
+		sdk.NewCoin(ESIBondDenom, math.NewInt(15_000_000)),
+		senderStr,
+		receiverStr,
+		clienttypes.ZeroHeight(),
+		uint64(ctx.BlockTime().Add(time.Hour).UnixNano()),
+		"",
+	))
+	require.Error(t, err, "over-limit IBC v1 MsgTransfer must be refused by rate-limiting middleware")
+	require.ErrorIs(t, err, ratelimittypes.ErrQuotaExceeded)
 }

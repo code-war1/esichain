@@ -23,7 +23,6 @@ import (
 	ibcapi "github.com/cosmos/ibc-go/v11/modules/core/api"
 	ibcexported "github.com/cosmos/ibc-go/v11/modules/core/exported"
 	ibckeeper "github.com/cosmos/ibc-go/v11/modules/core/keeper"
-	solomachine "github.com/cosmos/ibc-go/v11/modules/light-clients/06-solomachine"
 	ibctm "github.com/cosmos/ibc-go/v11/modules/light-clients/07-tendermint"
 )
 
@@ -105,8 +104,6 @@ func (app *App) registerIBCModules(_ servertypes.AppOptions) error {
 	tmLightClientModule := ibctm.NewLightClientModule(app.appCodec, storeProvider)
 	clientKeeper.AddRoute(ibctm.ModuleName, &tmLightClientModule)
 
-	soloLightClientModule := solomachine.NewLightClientModule(app.appCodec, storeProvider)
-	clientKeeper.AddRoute(solomachine.ModuleName, &soloLightClientModule)
 
 	// register IBC modules
 	if err := app.RegisterModules(
@@ -114,7 +111,6 @@ func (app *App) registerIBCModules(_ servertypes.AppOptions) error {
 		ibctransfer.NewAppModule(app.TransferKeeper),
 		ratelimit.NewAppModule(app.RateLimitKeeper),
 		ibctm.NewAppModule(tmLightClientModule),
-		solomachine.NewAppModule(soloLightClientModule),
 	); err != nil {
 		return err
 	}
@@ -129,7 +125,6 @@ func RegisterIBC(cdc codec.Codec) map[string]appmodule.AppModule {
 		ibctransfertypes.ModuleName: ibctransfer.NewAppModule(&ibctransferkeeper.Keeper{}),
 		ratelimittypes.ModuleName:   ratelimit.NewAppModule(&ratelimitkeeper.Keeper{}),
 		ibctm.ModuleName:            ibctm.NewAppModule(ibctm.NewLightClientModule(cdc, ibcclienttypes.StoreProvider{})),
-		solomachine.ModuleName:      solomachine.NewAppModule(solomachine.NewLightClientModule(cdc, ibcclienttypes.StoreProvider{})),
 	}
 
 	for _, m := range modules {

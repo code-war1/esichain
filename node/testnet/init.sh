@@ -222,6 +222,9 @@ s["esistate"] = {
     "on_chain_five_pct_cap_enabled": False,
 }
 
+if "ibc" in s and "client_genesis" in s["ibc"]:
+    s["ibc"]["client_genesis"].setdefault("params", {})["allowed_clients"] = ["07-tendermint"]
+
 s["bank"]["denom_metadata"] = [
     {
         "description": "ESI Chain native coin",
