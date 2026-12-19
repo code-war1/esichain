@@ -5,6 +5,10 @@ import (
 	"testing"
 
 	sdkmath "cosmossdk.io/math"
+	"cosmossdk.io/log/v2"
+	dbm "github.com/cosmos/cosmos-db"
+	"github.com/cosmos/cosmos-sdk/baseapp"
+	"github.com/cosmos/cosmos-sdk/runtime"
 	"github.com/stretchr/testify/require"
 )
 
@@ -175,4 +179,51 @@ func TestL25_ExportGenesisFailsClosedWhenTotalEverMintedMissing(t *testing.T) {
 	require.Panics(t, func() {
 		mod.ExportGenesis(env.ctx, nil)
 	})
+}
+
+// TestL25_SetTotalEverMintedMonotonic verifies Item 12 / L25 extended:
+// SetTotalEverMinted must refuse any value lower than the already-stored total_ever_minted,
+// while still allowing equal or strictly increasing values up to MaxSupplyUesi.
+func TestL25_SetTotalEverMintedMonotonic(t *testing.T) {
+	initial := testESI(1_200_000_000)
+	env := newMintTestEnv(t, initial, 100, true)
+
+	// Equal value is allowed (idempotent).
+	require.NoError(t, env.stateKeeper.SetTotalEverMinted(env.ctx, initial))
+
+	// Higher value (within cap) is allowed.
+	higher := initial.Add(testESI(100))
+	require.NoError(t, env.stateKeeper.SetTotalEverMinted(env.ctx, higher))
+
+	// Decreasing back to initial (or any lower value) must fail.
+	err := env.stateKeeper.SetTotalEverMinted(env.ctx, initial)
+	require.Error(t, err, "SetTotalEverMinted must reject values lower than the stored total")
+	require.Contains(t, err.Error(), "monotonic")
+
+	err = env.stateKeeper.SetTotalEverMinted(env.ctx, higher.Sub(sdkmath.NewInt(1)))
+	require.Error(t, err, "SetTotalEverMinted must reject even a 1 uesi decrease")
+
+	// Stored value must remain unchanged at higher.
+	got, found, err := env.stateKeeper.GetTotalEverMinted(env.ctx)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.True(t, got.Equal(higher), "expected stored total_ever_minted %s, got %s", higher, got)
+}
+
+// TestL25_SetCustomAnteHandlerPanicsOnNilBaseAnte verifies Item 12 / L25 extended:
+// setCustomAnteHandler must refuse to start (panic) if the base SDK AnteHandler is nil
+// rather than silently skipping SDK signature/fee/nonce verification.
+func TestL25_SetCustomAnteHandlerPanicsOnNilBaseAnte(t *testing.T) {
+	bApp := baseapp.NewBaseApp("esichain-test", log.NewNopLogger(), dbm.NewMemDB(), nil)
+	testApp := &App{
+		App: &runtime.App{BaseApp: bApp},
+	}
+	require.Nil(t, testApp.AnteHandler(), "fresh BaseApp should have nil AnteHandler")
+	require.PanicsWithValue(
+		t,
+		"esichain: base AnteHandler is nil; refusing to start without SDK ante verification (L25)",
+		func() {
+			testApp.setCustomAnteHandler()
+		},
+	)
 }

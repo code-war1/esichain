@@ -129,12 +129,21 @@ func (k *ESIStateKeeper) GetTotalEverMinted(ctx context.Context) (math.Int, bool
 }
 
 // SetTotalEverMinted persists the cumulative uesi ever minted.
+// L25 (Item 12): monotonic invariant — once set, total_ever_minted may never decrease.
 func (k *ESIStateKeeper) SetTotalEverMinted(ctx context.Context, total math.Int) error {
 	if total.IsNegative() {
 		return fmt.Errorf("total_ever_minted cannot be negative: %s", total)
 	}
 	if total.GT(MaxSupplyUesi) {
 		return fmt.Errorf("total_ever_minted (%s) exceeds hard cap (%s)", total, MaxSupplyUesi)
+	}
+	existing, err := k.TotalEverMinted.Get(ctx)
+	if err == nil {
+		if total.LT(existing) {
+			return fmt.Errorf("total_ever_minted is monotonic and cannot decrease from %s to %s", existing, total)
+		}
+	} else if !errors.Is(err, collections.ErrNotFound) {
+		return err
 	}
 	return k.TotalEverMinted.Set(ctx, total)
 }

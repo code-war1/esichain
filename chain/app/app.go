@@ -316,18 +316,19 @@ func (app *App) registerESIStateModule() error {
 // custom AnteDecorators.
 func (app *App) setCustomAnteHandler() {
 	baseAnte := app.AnteHandler()
+	if baseAnte == nil {
+		panic("esichain: base AnteHandler is nil; refusing to start without SDK ante verification (L25)")
+	}
 	customDecorators := []sdk.AnteDecorator{
 		NewVestingPoolRestrictionDecorator(app.ESIStateKeeper, app.AppCodec()),
 		NewExpeditedGovRestrictionDecorator(app.ESIStateKeeper, app.AppCodec()),
 		NewValidatorPoolNoVoteDecorator(app.ESIStateKeeper, app.AppCodec()),
 	}
 	app.SetAnteHandler(func(ctx sdk.Context, tx sdk.Tx, simulate bool) (sdk.Context, error) {
-		if baseAnte != nil {
-			var err error
-			ctx, err = baseAnte(ctx, tx, simulate)
-			if err != nil {
-				return ctx, err
-			}
+		var err error
+		ctx, err = baseAnte(ctx, tx, simulate)
+		if err != nil {
+			return ctx, err
 		}
 		return sdk.ChainAnteDecorators(customDecorators...)(ctx, tx, simulate)
 	})
