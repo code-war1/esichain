@@ -251,7 +251,7 @@ func (k *ESIStateKeeper) ExportGenesis(ctx sdk.Context) (ESIStateGenesis, error)
 		return ESIStateGenesis{}, err
 	}
 	if !found {
-		v = math.ZeroInt()
+		return ESIStateGenesis{}, ErrTotalEverMintedNotInitialized
 	}
 	cliffEnd, _, err := k.GetVestingCliffEndTime(ctx)
 	if err != nil {

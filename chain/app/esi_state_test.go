@@ -159,3 +159,20 @@ func TestESIState_GenesisImportValidation(t *testing.T) {
 		require.Error(t, env.stateKeeper.SetTotalEverMinted(env.ctx, MaxSupplyUesi.Add(sdkmath.NewInt(1))))
 	})
 }
+
+// TestL25_ExportGenesisFailsClosedWhenTotalEverMintedMissing verifies F-13 / L25:
+// ExportGenesis (including partial --modules-to-export) must return a fatal error
+// wrapping ErrTotalEverMintedNotInitialized rather than silently exporting "0"
+// when total_ever_minted is absent from the esistate KVStore.
+func TestL25_ExportGenesisFailsClosedWhenTotalEverMintedMissing(t *testing.T) {
+	env := newMintTestEnv(t, testESI(1_200_000_000), 100, false)
+	_, err := env.stateKeeper.ExportGenesis(env.ctx)
+	require.Error(t, err, "ExportGenesis must fail closed when total_ever_minted is missing")
+	require.ErrorIs(t, err, ErrTotalEverMintedNotInitialized)
+
+	// AppModule.ExportGenesis must panic (fail closed) on missing total_ever_minted
+	mod := NewESIStateAppModule(env.stateKeeper)
+	require.Panics(t, func() {
+		mod.ExportGenesis(env.ctx, nil)
+	})
+}
