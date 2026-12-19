@@ -12,6 +12,7 @@ import (
 	ratelimit "github.com/cosmos/ibc-go/v11/modules/apps/rate-limiting"
 	ratelimitkeeper "github.com/cosmos/ibc-go/v11/modules/apps/rate-limiting/keeper"
 	ratelimittypes "github.com/cosmos/ibc-go/v11/modules/apps/rate-limiting/types"
+	ratelimitv2 "github.com/cosmos/ibc-go/v11/modules/apps/rate-limiting/v2"
 	ibctransfer "github.com/cosmos/ibc-go/v11/modules/apps/transfer"
 	ibctransferkeeper "github.com/cosmos/ibc-go/v11/modules/apps/transfer/keeper"
 	ibctransfertypes "github.com/cosmos/ibc-go/v11/modules/apps/transfer/types"
@@ -79,8 +80,14 @@ func (app *App) registerIBCModules(_ servertypes.AppOptions) error {
 	app.TransferKeeper.WithICS4Wrapper(rateLimitMiddleware)
 	var transferStack porttypes.IBCModule = rateLimitMiddleware
 
-	// Create IBC v2 transfer stack
+	// Create IBC v2 transfer stack wrapped with governance-controlled rate-limiting middleware (L8)
 	var transferStackV2 ibcapi.IBCModule = ibctransferv2.NewIBCModule(app.TransferKeeper)
+	transferStackV2 = ratelimitv2.NewIBCMiddleware(
+		*app.RateLimitKeeper,
+		transferStackV2,
+		app.IBCKeeper.ChannelKeeperV2,
+		app.IBCKeeper.ChannelKeeperV2,
+	)
 
 	// Create static IBC router, add transfer route, then set and seal it
 	ibcRouter := porttypes.NewRouter()
