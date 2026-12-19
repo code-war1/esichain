@@ -69,11 +69,23 @@ sudo systemctl enable --now esichaind
 
 Run on your **Monitoring Host** (Docker + Docker Compose installed):
 
-### 5A. Configure Telegram Bot Alerts
+### 5A. Configure Private Telegram Channel Alerts (L23 — `bot_token_file` Outside Git)
 1. Open Telegram, message `@BotFather`, run `/newbot`, and copy the **Bot Token**.
-2. Create a private Telegram alert group, add your bot to it, send a test message, and fetch the group **Chat ID** (negative integer like `-1001234567890`).
-3. Edit `node/stage2/monitoring/alertmanager.yml` on the Monitoring host and replace `YOUR_TELEGRAM_BOT_TOKEN` and `0` (`chat_id`). **Never commit real tokens to git.**
-4. Edit `node/stage2/monitoring/prometheus.yml` with the private IPs of all validators and sentries.
+2. Create a **private Telegram channel** (not a public channel), add your bot as an administrator with permission to post messages, post one test message, and fetch the channel **Chat ID** (a negative `-100...` integer, e.g., `-1001234567890`).
+3. Store the bot token in a root-protected file **outside the git repository** (never inside the repo or committed to git):
+   ```bash
+   sudo mkdir -p /etc/esichain/secrets
+   sudo chmod 700 /etc/esichain/secrets
+   printf '%s' 'YOUR_TELEGRAM_BOT_TOKEN' | sudo tee /etc/esichain/secrets/telegram_bot_token >/dev/null
+   sudo chmod 600 /etc/esichain/secrets/telegram_bot_token
+   ```
+   `docker-compose.yml` mounts `/etc/esichain/secrets/telegram_bot_token` read-only (`:ro`) at `/run/secrets/telegram_bot_token`, which `alertmanager.yml` reads natively via `bot_token_file`.
+4. On the Monitoring host, set your private channel's negative `chat_id` in `node/stage2/monitoring/alertmanager.yml` (replacing `-1000000000000`), and edit `node/stage2/monitoring/prometheus.yml` with the private IPs of all validators and sentries.
+5. After starting Docker Compose (Step 5B), run the **end-to-end alert delivery test**:
+   ```bash
+   bash node/stage2/monitoring/test-telegram-alert.sh
+   ```
+   Confirm the script prints `PASS: Alertmanager accepted the test alert (HTTP 200)` and that `[FIRING] INFO — ESIStage2TelegramTest` arrives in your **private Telegram channel** within ~15 seconds (followed by `[RESOLVED]` after 5 minutes).
 
 ### 5B. Configure the Phone-Friendly Testnet Explorer (Ping.pub)
 1. Edit `node/stage2/monitoring/explorer/esichain-testnet.json` and set your sentry HTTPS RPC & REST URLs.

@@ -1,7 +1,11 @@
 # Secrets and keys: never commit
+telegram_bot_token
+secrets/
+node/stage2/monitoring/secrets/
 *.env
 .env
 .env.*
+!.env.example
 *.pem
 *.key
 *.keystore
