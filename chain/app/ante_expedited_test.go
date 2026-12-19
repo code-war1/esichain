@@ -16,6 +16,7 @@ func TestExpeditedGovRestrictionDecorator(t *testing.T) {
 	env := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
 	require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{
 		TotalEverMinted: testESI(1_200_000_000).String(),
+		TreasuryAddress: testTreasuryAddr(),
 	}))
 	dec := NewExpeditedGovRestrictionDecorator(env.stateKeeper, cdc)
 

@@ -219,6 +219,7 @@ s["esistate"] = {
     "vesting_cliff_end_time": start_time,
     "vesting_restricted_addresses": sorted(vesting_targets.keys()),
     "validator_delegation_address": book["validator-delegation"]["address"],
+    "treasury_address": book["treasury"]["address"],
     "on_chain_five_pct_cap_enabled": False,
 }
 

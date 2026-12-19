@@ -21,6 +21,7 @@ func TestValidatorPoolNoVoteDecorator(t *testing.T) {
 	require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{
 		TotalEverMinted:            testESI(1_200_000_000).String(),
 		ValidatorDelegationAddress: valDelAcc,
+		TreasuryAddress:            testTreasuryAddr(),
 		OnChainFivePctCapEnabled:   false,
 	}))
 

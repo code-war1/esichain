@@ -320,6 +320,7 @@ func (app *App) setCustomAnteHandler() {
 		NewVestingPoolRestrictionDecorator(app.ESIStateKeeper, app.AppCodec()),
 		NewExpeditedGovRestrictionDecorator(app.ESIStateKeeper, app.AppCodec()),
 		NewValidatorPoolNoVoteDecorator(app.ESIStateKeeper, app.AppCodec()),
+		NewTreasuryOptionBDecorator(app.ESIStateKeeper, app.AppCodec()),
 	}
 	app.SetAnteHandler(func(ctx sdk.Context, tx sdk.Tx, simulate bool) (sdk.Context, error) {
 		if baseAnte != nil {

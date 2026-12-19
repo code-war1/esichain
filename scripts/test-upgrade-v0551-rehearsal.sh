@@ -295,6 +295,84 @@ echo "Post-rehearsal 4 PeriodicVestingAccounts identical to pre-rehearsal"
 
 verify_l1_l2_l6_l8 "$NEW_BIN" "post-rehearsal"
 
+# L37 (Founder Decision): live Treasury Option B verification on post-rehearsal binary.
+# Fund treasury with spendable uesi for gas + community pool test, then prove:
+#  1. MsgSend from treasury (3-of-5 multisig) is REFUSED by TreasuryOptionBDecorator (code != 0).
+#  2. MsgFundCommunityPool from treasury (3-of-5 multisig) SUCCEEDS on-chain (code == 0).
+TREASURY_ADDR=$("$NEW_BIN" keys show treasury -a --keyring-backend test --home "$KR")
+"$NEW_BIN" tx bank send val0 "$TREASURY_ADDR" 100000uesi \
+  --keyring-backend test --home "$KR" --chain-id "$CHAIN_ID" --node "$RPC_URL" \
+  --gas auto --gas-adjustment 1.4 --fees 2000uesi -y >/dev/null
+sleep 3
+
+read -r TR_ACC_NUM TR_SEQ <<< "$("$NEW_BIN" query auth account "$TREASURY_ADDR" --node "$RPC_URL" --output json | python3 -c "
+import sys, json
+d = json.load(sys.stdin)
+a = d.get('account', d)
+if 'value' in a: a = a['value']
+if 'base_vesting_account' in a: a = a['base_vesting_account']
+if 'base_account' in a: a = a['base_account']
+print(a.get('account_number') or '0', a.get('sequence') or '0')
+")"
+
+# 1. Forbidden MsgSend from treasury must be REFUSED
+"$NEW_BIN" tx bank send "$TREASURY_ADDR" "$RECIP_ADDR" 1000uesi \
+  --generate-only --chain-id "$CHAIN_ID" --node "$RPC_URL" \
+  --gas 250000 --fees 2000uesi > "$TMPDIR/l37-send-unsigned.json"
+for i in 1 2 3; do
+  "$NEW_BIN" tx sign "$TMPDIR/l37-send-unsigned.json" --multisig "$TREASURY_ADDR" --from "treasury-signer-$i" \
+    --sign-mode amino-json --offline --account-number "$TR_ACC_NUM" --sequence "$TR_SEQ" \
+    --keyring-backend test --home "$KR" --chain-id "$CHAIN_ID" --output-document "$TMPDIR/l37-send-sig-$i.json"
+done
+"$NEW_BIN" tx multisign "$TMPDIR/l37-send-unsigned.json" treasury \
+  "$TMPDIR/l37-send-sig-1.json" "$TMPDIR/l37-send-sig-2.json" "$TMPDIR/l37-send-sig-3.json" \
+  --offline --account-number "$TR_ACC_NUM" --sequence "$TR_SEQ" \
+  --keyring-backend test --home "$KR" --chain-id "$CHAIN_ID" > "$TMPDIR/l37-send-signed.json"
+L37_SEND_OUT=$("$NEW_BIN" tx broadcast "$TMPDIR/l37-send-signed.json" --node "$RPC_URL" --output json 2>&1 || true)
+python3 - "$L37_SEND_OUT" <<'PY'
+import json, sys
+raw = sys.argv[1]
+s, e = raw.find("{"), raw.rfind("}")
+assert s != -1 and e > s, f"FAIL (L37 MsgSend): non-JSON response: {raw}"
+d = json.loads(raw[s:e+1])
+assert int(d.get("code", 0)) != 0, f"FAIL (L37 MsgSend): expected non-zero error code, got: {d}"
+assert "treasury option b (l37)" in str(d.get("raw_log", "")).lower(), f"FAIL (L37 MsgSend): unexpected raw_log: {d}"
+print("L37 live check 1/2: MsgSend from treasury REFUSED as expected (code=" + str(d["code"]) + ")")
+PY
+
+# 2. Allowed MsgFundCommunityPool from treasury must SUCCEED
+"$NEW_BIN" tx distribution fund-community-pool 10000uesi \
+  --from "$TREASURY_ADDR" --generate-only --chain-id "$CHAIN_ID" --node "$RPC_URL" \
+  --gas 250000 --fees 2000uesi > "$TMPDIR/l37-fund-unsigned.json"
+for i in 1 2 3; do
+  "$NEW_BIN" tx sign "$TMPDIR/l37-fund-unsigned.json" --multisig "$TREASURY_ADDR" --from "treasury-signer-$i" \
+    --sign-mode amino-json --offline --account-number "$TR_ACC_NUM" --sequence "$TR_SEQ" \
+    --keyring-backend test --home "$KR" --chain-id "$CHAIN_ID" --output-document "$TMPDIR/l37-fund-sig-$i.json"
+done
+"$NEW_BIN" tx multisign "$TMPDIR/l37-fund-unsigned.json" treasury \
+  "$TMPDIR/l37-fund-sig-1.json" "$TMPDIR/l37-fund-sig-2.json" "$TMPDIR/l37-fund-sig-3.json" \
+  --offline --account-number "$TR_ACC_NUM" --sequence "$TR_SEQ" \
+  --keyring-backend test --home "$KR" --chain-id "$CHAIN_ID" > "$TMPDIR/l37-fund-signed.json"
+L37_FUND_OUT=$("$NEW_BIN" tx broadcast "$TMPDIR/l37-fund-signed.json" --node "$RPC_URL" --output json 2>&1)
+L37_TXHASH=$(python3 - "$L37_FUND_OUT" <<'PY'
+import json, sys
+raw = sys.argv[1]
+s, e = raw.find("{"), raw.rfind("}")
+assert s != -1 and e > s, f"FAIL (L37 MsgFundCommunityPool): non-JSON response: {raw}"
+d = json.loads(raw[s:e+1])
+assert int(d.get("code", 0)) == 0, f"FAIL (L37 MsgFundCommunityPool): broadcast failed: {d}"
+print(d["txhash"])
+PY
+)
+sleep 3
+L37_QTX=$("$NEW_BIN" query tx "$L37_TXHASH" --node "$RPC_URL" --output json)
+python3 - "$L37_QTX" <<'PY'
+import json, sys
+d = json.loads(sys.argv[1])
+assert int(d.get("code", 0)) == 0, f"FAIL (L37 MsgFundCommunityPool): tx failed on-chain: {d}"
+print("L37 live check 2/2: MsgFundCommunityPool from treasury SUCCEEDED on-chain (txhash=" + d["txhash"] + ")")
+PY
+
 PUB_KEY_TYPES=$(curl -sf "$HTTP_RPC/consensus_params" | python3 -c "
 import sys, json
 cp = json.load(sys.stdin)['result']['consensus_params']
@@ -318,6 +396,7 @@ assert 1_200_000_000_000_000 <= minted <= 1_500_000_000_000_000, f"bad total_eve
 assert int(es["vesting_cliff_end_time"]) > 0, "vesting_cliff_end_time lost"
 assert len(es["vesting_restricted_addresses"]) == 4, f"expected 4 restricted addrs, got {es['vesting_restricted_addresses']}"
 assert es["validator_delegation_address"], "validator_delegation_address lost"
+assert es.get("treasury_address"), "treasury_address lost"
 print(f"Exported post-rehearsal state verified: total_ever_minted={minted} uesi, esistate intact")
 PY
 
