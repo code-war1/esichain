@@ -190,6 +190,10 @@ for acc in g["app_state"]["auth"]["accounts"]:
 assert converted == len(vesting_targets), f"converted {converted} != expected {len(vesting_targets)}"
 g["app_state"]["auth"]["accounts"] = new_auth_accounts
 
+g.setdefault("consensus", {}).setdefault("params", {}).setdefault("block", {})
+g["consensus"]["params"]["block"]["max_bytes"] = str(prof["consensus"]["block"]["max_bytes"])
+g["consensus"]["params"]["block"]["max_gas"] = str(prof["consensus"]["block"]["max_gas"])
+
 s = g["app_state"]
 s["staking"]["params"]["bond_denom"] = prof["staking"]["bond_denom"]
 s["staking"]["params"]["unbonding_time"] = prof["staking"]["unbonding_time"]

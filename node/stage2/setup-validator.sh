@@ -19,6 +19,7 @@ ESI_SENTRY_IP="${ESI_SENTRY_IP:-}"
 ESI_KMS_IP="${ESI_KMS_IP:-127.0.0.1}"
 ESI_MONITORING_IP="${ESI_MONITORING_IP:-}"
 ESI_KMS_PORT="${ESI_KMS_PORT:-26659}"
+ESI_MEMPOOL_MAX_TXS_BYTES="${ESI_MEMPOOL_MAX_TXS_BYTES:-67108864}"
 ESI_MIN_GAS_PRICES="${ESI_MIN_GAS_PRICES:-0.005uesi}"
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -90,6 +91,7 @@ app = re.sub(r'(?m)^minimum-gas-pricess*=s*"[^"]*"', f'minimum-gas-prices = "{mi
 app = re.sub(r'(?m)^enables*=s*true', 'enable = false', app, count=1)
 open(app_path, "w").write(app)
 PY
+python3 "$(cd "$(dirname "$0")" && pwd)/set-mempool-limits.py" "$ESI_HOME/config/config.toml" "$ESI_MEMPOOL_MAX_TXS_BYTES"
 chown -R "$ESI_USER:$ESI_USER" "$ESI_HOME"
 
 echo "=== [5/6] Configuring UFW firewall (public RPC/API/P2P CLOSED) ==="

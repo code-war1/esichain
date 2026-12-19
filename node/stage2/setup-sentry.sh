@@ -11,6 +11,7 @@ ESI_CHAIN_ID="${ESI_CHAIN_ID:-esi-stage2-private}"
 ESI_VALIDATOR_IP="${ESI_VALIDATOR_IP:-}"
 ESI_VALIDATOR_ID="${ESI_VALIDATOR_ID:-}"
 ESI_MONITORING_IP="${ESI_MONITORING_IP:-}"
+ESI_MEMPOOL_MAX_TXS_BYTES="${ESI_MEMPOOL_MAX_TXS_BYTES:-67108864}"
 ESI_MIN_GAS_PRICES="${ESI_MIN_GAS_PRICES:-0.005uesi}"
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -74,6 +75,7 @@ app = open(app_path).read()
 app = re.sub(r'(?m)^minimum-gas-pricess*=s*"[^"]*"', f'minimum-gas-prices = "{min_gas}"', app)
 open(app_path, "w").write(app)
 PY
+python3 "$(cd "$(dirname "$0")" && pwd)/set-mempool-limits.py" "$ESI_HOME/config/config.toml" "$ESI_MEMPOOL_MAX_TXS_BYTES"
 chown -R "$ESI_USER:$ESI_USER" "$ESI_HOME"
 
 echo "=== [5/6] Configuring UFW firewall (public P2P 26656 open, metrics restricted) ==="

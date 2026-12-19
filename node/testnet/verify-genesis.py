@@ -179,6 +179,15 @@ def main():
         if gov_params.get(k) != expected_v:
             fail(f"gov.params.{k} mismatch: actual={gov_params.get(k)}, expected={expected_v}")
 
+    # 4a. Check consensus.params.block limits (Item 15: 4 MB max_bytes, 60M max_gas)
+    block_params = g.get("consensus", {}).get("params", {}).get("block", {})
+    exp_max_bytes = str(prof["consensus"]["block"]["max_bytes"])
+    exp_max_gas = str(prof["consensus"]["block"]["max_gas"])
+    if str(block_params.get("max_bytes")) != exp_max_bytes:
+        fail(f"consensus.params.block.max_bytes mismatch: actual={block_params.get('max_bytes')}, expected={exp_max_bytes}")
+    if str(block_params.get("max_gas")) != exp_max_gas:
+        fail(f"consensus.params.block.max_gas mismatch: actual={block_params.get('max_gas')}, expected={exp_max_gas}")
+
     # 4b. Check esistate.total_ever_minted (L15)
     esistate = g["app_state"].get("esistate")
     if not isinstance(esistate, dict):
