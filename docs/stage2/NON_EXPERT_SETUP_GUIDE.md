@@ -87,6 +87,13 @@ Run on your **Monitoring Host** (Docker + Docker Compose installed):
    ```
    Confirm the script prints `PASS: Alertmanager accepted the test alert (HTTP 200)` and that `[FIRING] INFO — ESIStage2TelegramTest` arrives in your **private Telegram channel** within ~15 seconds (followed by `[RESOLVED]` after 5 minutes).
 
+### 5A-bis. Install Pinned `node_exporter` on Every Validator & Sentry
+Run on each validator and sentry so disk, RAM, CPU, and clock-drift alerts fire:
+```bash
+sudo bash node/stage2/install-node-exporter.sh
+```
+*(Installs pinned `node_exporter v1.13.1` with verified SHA-256 checksum on port 9100; UFW restricts port 9100 to `ESI_MONITORING_IP` only.)*
+
 ### 5B. Configure the Phone-Friendly Testnet Explorer (Ping.pub)
 1. Edit `node/stage2/monitoring/explorer/esichain-testnet.json` and set your sentry HTTPS RPC & REST URLs.
 2. Start Prometheus, Alertmanager, Grafana, and Ping.pub Explorer together:
