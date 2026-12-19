@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 
 	"cosmossdk.io/collections"
 	"cosmossdk.io/core/appmodule"
@@ -28,8 +29,12 @@ const (
 )
 
 var (
-	// TotalEverMintedPrefix is the collections prefix for total_ever_minted.
+	// TotalEverMintedPrefix is the collections prefix for total_ever_minted (L15).
 	TotalEverMintedPrefix = collections.NewPrefix(0)
+	// VestingCliffEndTimePrefix is the collections prefix for vesting cliff end unix timestamp (L1).
+	VestingCliffEndTimePrefix = collections.NewPrefix(1)
+	// VestingRestrictedAddrsPrefix is the collections prefix for vested pool addresses restricted until cliff end (L1).
+	VestingRestrictedAddrsPrefix = collections.NewPrefix(2)
 )
 
 // ESIStateBankKeeper is the minimal x/bank interface needed by ESIStateKeeper.
@@ -39,7 +44,9 @@ type ESIStateBankKeeper interface {
 
 // ESIStateGenesis defines the genesis state for the esistate module.
 type ESIStateGenesis struct {
-	TotalEverMinted string `json:"total_ever_minted"`
+	TotalEverMinted            string   `json:"total_ever_minted"`
+	VestingCliffEndTime        int64    `json:"vesting_cliff_end_time,omitempty"`
+	VestingRestrictedAddresses []string `json:"vesting_restricted_addresses,omitempty"`
 }
 
 // DefaultESIStateGenesis returns the default genesis state for esistate.
@@ -51,32 +58,48 @@ func DefaultESIStateGenesis() ESIStateGenesis {
 
 // Validate performs stateless validation of ESIStateGenesis.
 func (g ESIStateGenesis) Validate() error {
-	if g.TotalEverMinted == "" || g.TotalEverMinted == "0" {
-		return nil
+	if g.TotalEverMinted != "" && g.TotalEverMinted != "0" {
+		v, ok := math.NewIntFromString(g.TotalEverMinted)
+		if !ok || v.IsNegative() {
+			return fmt.Errorf("invalid total_ever_minted: %q", g.TotalEverMinted)
+		}
+		if v.GT(MaxSupplyUesi) {
+			return fmt.Errorf("total_ever_minted (%s) exceeds hard cap (%s)", v, MaxSupplyUesi)
+		}
 	}
-	v, ok := math.NewIntFromString(g.TotalEverMinted)
-	if !ok || v.IsNegative() {
-		return fmt.Errorf("invalid total_ever_minted: %q", g.TotalEverMinted)
+	if g.VestingCliffEndTime < 0 {
+		return fmt.Errorf("vesting_cliff_end_time cannot be negative: %d", g.VestingCliffEndTime)
 	}
-	if v.GT(MaxSupplyUesi) {
-		return fmt.Errorf("total_ever_minted (%s) exceeds hard cap (%s)", v, MaxSupplyUesi)
+	seen := make(map[string]struct{}, len(g.VestingRestrictedAddresses))
+	for _, addr := range g.VestingRestrictedAddresses {
+		if addr == "" {
+			return fmt.Errorf("vesting_restricted_addresses cannot contain empty address")
+		}
+		if _, dup := seen[addr]; dup {
+			return fmt.Errorf("duplicate address in vesting_restricted_addresses: %s", addr)
+		}
+		seen[addr] = struct{}{}
 	}
 	return nil
 }
 
 // ESIStateKeeper manages ESI Chain's typed chain-level state in its own KVStore.
 type ESIStateKeeper struct {
-	Schema          collections.Schema
-	TotalEverMinted collections.Item[math.Int]
-	bankKeeper      ESIStateBankKeeper
+	Schema                 collections.Schema
+	TotalEverMinted        collections.Item[math.Int]
+	VestingCliffEndTime    collections.Item[int64]
+	VestingRestrictedAddrs collections.KeySet[string]
+	bankKeeper             ESIStateBankKeeper
 }
 
 // NewESIStateKeeper constructs an ESIStateKeeper backed by a dedicated KVStore.
 func NewESIStateKeeper(storeService corestore.KVStoreService, bankKeeper ESIStateBankKeeper) *ESIStateKeeper {
 	sb := collections.NewSchemaBuilder(storeService)
 	k := &ESIStateKeeper{
-		TotalEverMinted: collections.NewItem(sb, TotalEverMintedPrefix, "total_ever_minted", sdk.IntValue),
-		bankKeeper:      bankKeeper,
+		TotalEverMinted:        collections.NewItem(sb, TotalEverMintedPrefix, "total_ever_minted", sdk.IntValue),
+		VestingCliffEndTime:    collections.NewItem(sb, VestingCliffEndTimePrefix, "vesting_cliff_end_time", collections.Int64Value),
+		VestingRestrictedAddrs: collections.NewKeySet(sb, VestingRestrictedAddrsPrefix, "vesting_restricted_addrs", collections.StringKey),
+		bankKeeper:             bankKeeper,
 	}
 	schema, err := sb.Build()
 	if err != nil {
@@ -109,6 +132,26 @@ func (k *ESIStateKeeper) SetTotalEverMinted(ctx context.Context, total math.Int)
 	return k.TotalEverMinted.Set(ctx, total)
 }
 
+// GetVestingCliffEndTime returns the unix timestamp when the 1-year vesting cliff ends.
+func (k *ESIStateKeeper) GetVestingCliffEndTime(ctx context.Context) (int64, bool, error) {
+	v, err := k.VestingCliffEndTime.Get(ctx)
+	if err != nil {
+		if errors.Is(err, collections.ErrNotFound) {
+			return 0, false, nil
+		}
+		return 0, false, err
+	}
+	return v, true, nil
+}
+
+// IsVestingRestrictedAddress reports whether addr is one of the vested pools restricted until cliff end.
+func (k *ESIStateKeeper) IsVestingRestrictedAddress(ctx context.Context, addr string) (bool, error) {
+	if addr == "" {
+		return false, nil
+	}
+	return k.VestingRestrictedAddrs.Has(ctx, addr)
+}
+
 // InitGenesis validates and imports esistate genesis into the typed KVStore.
 func (k *ESIStateKeeper) InitGenesis(ctx sdk.Context, gen ESIStateGenesis) error {
 	if err := gen.Validate(); err != nil {
@@ -135,7 +178,20 @@ func (k *ESIStateKeeper) InitGenesis(ctx sdk.Context, gen ESIStateGenesis) error
 			return fmt.Errorf("total_ever_minted (%s) is less than current supply (%s)", everMinted, currentSupply)
 		}
 	}
-	return k.SetTotalEverMinted(ctx, everMinted)
+	if err := k.SetTotalEverMinted(ctx, everMinted); err != nil {
+		return err
+	}
+	if gen.VestingCliffEndTime > 0 {
+		if err := k.VestingCliffEndTime.Set(ctx, gen.VestingCliffEndTime); err != nil {
+			return err
+		}
+	}
+	for _, addr := range gen.VestingRestrictedAddresses {
+		if err := k.VestingRestrictedAddrs.Set(ctx, addr); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ExportGenesis exports the current esistate store into ESIStateGenesis.
@@ -147,8 +203,23 @@ func (k *ESIStateKeeper) ExportGenesis(ctx sdk.Context) (ESIStateGenesis, error)
 	if !found {
 		v = math.ZeroInt()
 	}
+	cliffEnd, _, err := k.GetVestingCliffEndTime(ctx)
+	if err != nil {
+		return ESIStateGenesis{}, err
+	}
+	var addrs []string
+	err = k.VestingRestrictedAddrs.Walk(ctx, nil, func(addr string) (bool, error) {
+		addrs = append(addrs, addr)
+		return false, nil
+	})
+	if err != nil {
+		return ESIStateGenesis{}, err
+	}
+	sort.Strings(addrs)
 	return ESIStateGenesis{
-		TotalEverMinted: v.String(),
+		TotalEverMinted:            v.String(),
+		VestingCliffEndTime:        cliffEnd,
+		VestingRestrictedAddresses: addrs,
 	}, nil
 }
 
@@ -158,9 +229,9 @@ type ESIStateAppModule struct {
 }
 
 var (
-	_ appmodule.AppModule       = ESIStateAppModule{}
-	_ module.AppModuleBasic     = ESIStateAppModule{}
-	_ module.HasGenesis         = ESIStateAppModule{}
+	_ appmodule.AppModule        = ESIStateAppModule{}
+	_ module.AppModuleBasic      = ESIStateAppModule{}
+	_ module.HasGenesis          = ESIStateAppModule{}
 	_ module.HasConsensusVersion = ESIStateAppModule{}
 )
 
@@ -169,13 +240,13 @@ func NewESIStateAppModule(keeper *ESIStateKeeper) ESIStateAppModule {
 	return ESIStateAppModule{keeper: keeper}
 }
 
-func (ESIStateAppModule) IsOnePerModuleType() {}
-func (ESIStateAppModule) IsAppModule()        {}
-func (ESIStateAppModule) Name() string        { return ESIStateModuleName }
-func (ESIStateAppModule) ConsensusVersion() uint64 { return 1 }
+func (ESIStateAppModule) IsOnePerModuleType()         {}
+func (ESIStateAppModule) IsAppModule()                {}
+func (ESIStateAppModule) Name() string                { return ESIStateModuleName }
+func (ESIStateAppModule) ConsensusVersion() uint64    { return 1 }
 
-func (ESIStateAppModule) RegisterLegacyAminoCodec(*codec.LegacyAmino)           {}
-func (ESIStateAppModule) RegisterInterfaces(codectypes.InterfaceRegistry)       {}
+func (ESIStateAppModule) RegisterLegacyAminoCodec(*codec.LegacyAmino)                  {}
+func (ESIStateAppModule) RegisterInterfaces(codectypes.InterfaceRegistry)              {}
 func (ESIStateAppModule) RegisterGRPCGatewayRoutes(client.Context, *gwruntime.ServeMux) {}
 
 func (ESIStateAppModule) DefaultGenesis(_ codec.JSONCodec) json.RawMessage {

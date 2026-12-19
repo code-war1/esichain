@@ -183,6 +183,11 @@ def main():
         fail("missing app_state.esistate in genesis.json")
     if str(esistate.get("total_ever_minted")) != str(EXPECTED_GENESIS_UESI):
         fail(f"esistate.total_ever_minted mismatch: actual={esistate.get('total_ever_minted')}, expected={EXPECTED_GENESIS_UESI}")
+    if int(esistate.get("vesting_cliff_end_time", 0)) != expected_start:
+        fail(f"esistate.vesting_cliff_end_time mismatch: actual={esistate.get('vesting_cliff_end_time')}, expected={expected_start}")
+    expected_vested_addrs = sorted(book[name]["address"] for name in EXPECTED_VESTED)
+    if sorted(esistate.get("vesting_restricted_addresses", [])) != expected_vested_addrs:
+        fail(f"esistate.vesting_restricted_addresses mismatch: actual={esistate.get('vesting_restricted_addresses')}, expected={expected_vested_addrs}")
 
     # 5. Check multisig keyring thresholds if binary provided
     if args.binary and os.path.isdir(kr_path):

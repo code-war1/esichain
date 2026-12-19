@@ -192,6 +192,9 @@ func New(
 		panic(err)
 	}
 
+	// wire custom ESI Chain AnteHandler decorators (L1)
+	app.setCustomAnteHandler()
+
 	/****  Module Options ****/
 
 	// create the simulation manager and define the order of the modules for deterministic simulations
@@ -312,4 +315,23 @@ func (app *App) registerESIStateModule() error {
 		app.BankKeeper,
 	)
 	return app.RegisterModules(NewESIStateAppModule(app.ESIStateKeeper))
+}
+
+// setCustomAnteHandler wraps the default SDK AnteHandler with ESI Chain's
+// custom AnteDecorators.
+func (app *App) setCustomAnteHandler() {
+	baseAnte := app.AnteHandler()
+	customDecorators := []sdk.AnteDecorator{
+		NewVestingPoolRestrictionDecorator(app.ESIStateKeeper),
+	}
+	app.SetAnteHandler(func(ctx sdk.Context, tx sdk.Tx, simulate bool) (sdk.Context, error) {
+		if baseAnte != nil {
+			var err error
+			ctx, err = baseAnte(ctx, tx, simulate)
+			if err != nil {
+				return ctx, err
+			}
+		}
+		return sdk.ChainAnteDecorators(customDecorators...)(ctx, tx, simulate)
+	})
 }
