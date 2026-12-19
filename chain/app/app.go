@@ -334,6 +334,7 @@ func (app *App) setCustomAnteHandler() {
 		NewExpeditedGovRestrictionDecorator(app.ESIStateKeeper, app.AppCodec()),
 		NewValidatorPoolNoVoteDecorator(app.ESIStateKeeper, app.AppCodec()),
 		NewDenomInvariantDecorator(app.AppCodec()),
+		NewTreasuryOptionBDecorator(app.ESIStateKeeper, app.AppCodec()),
 	}
 	app.SetAnteHandler(func(ctx sdk.Context, tx sdk.Tx, simulate bool) (sdk.Context, error) {
 		var err error

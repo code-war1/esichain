@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/cosmos/cosmos-sdk/types/bech32"
+
 	"cosmossdk.io/collections"
 	"cosmossdk.io/core/address"
 	"cosmossdk.io/core/appmodule"
@@ -46,6 +48,8 @@ var (
 	VestingRestrictedAddrsPrefix = collections.NewPrefix(2)
 	// ValidatorDelegationAddrPrefix is the collections prefix for the validator-delegation pool address (L2).
 	ValidatorDelegationAddrPrefix = collections.NewPrefix(3)
+	// TreasuryAddrPrefix is the collections prefix for the treasury multisig pool address bytes (L37).
+	TreasuryAddrPrefix = collections.NewPrefix(4)
 
 	defaultAccAddrCodec = addresscodec.NewBech32Codec(AccountAddressPrefix)
 )
@@ -86,6 +90,8 @@ type ESIStateGenesis struct {
 	VestingCliffEndTime        int64    `json:"vesting_cliff_end_time,omitempty"`
 	VestingRestrictedAddresses []string `json:"vesting_restricted_addresses,omitempty"`
 	ValidatorDelegationAddress string   `json:"validator_delegation_address,omitempty"`
+	// TreasuryAddress is the canonical lowercase bech32 address of the Treasury Option B multisig pool (L37).
+	TreasuryAddress string `json:"treasury_address,omitempty"`
 	// OnChainFivePctCapEnabled stays false until at least 20 validators are active (L2).
 	OnChainFivePctCapEnabled bool `json:"on_chain_five_pct_cap_enabled"`
 }
@@ -144,7 +150,54 @@ func (g ESIStateGenesis) Validate() error {
 	if g.ValidatorDelegationAddress == "" {
 		return fmt.Errorf("validator_delegation_address must not be empty")
 	}
+	if g.TreasuryAddress == "" {
+		return fmt.Errorf("treasury_address must not be empty (L37)")
+	}
+	if _, err := decodeCanonicalESIAddr(g.TreasuryAddress); err != nil {
+		return fmt.Errorf("invalid treasury_address %q (L37): %w", g.TreasuryAddress, err)
+	}
 	return nil
+}
+
+// decodeCanonicalESIAddr decodes a strict canonical lowercase "esi1..." Bech32
+// address into its raw bytes (rejecting uppercase, mixed-case, wrong prefix, or
+// invalid checksum). Used for genesis validation (L37).
+func decodeCanonicalESIAddr(addr string) ([]byte, error) {
+	if addr == "" {
+		return nil, fmt.Errorf("address is empty")
+	}
+	if addr != strings.ToLower(addr) {
+		return nil, fmt.Errorf("address must be canonical lowercase bech32")
+	}
+	hrp, bz, err := bech32.DecodeAndConvert(addr)
+	if err != nil {
+		return nil, err
+	}
+	if hrp != AccountAddressPrefix {
+		return nil, fmt.Errorf("unexpected bech32 prefix %q, expected %q", hrp, AccountAddressPrefix)
+	}
+	if len(bz) == 0 {
+		return nil, fmt.Errorf("decoded address bytes are empty")
+	}
+	return bz, nil
+}
+
+// decodeAnyESIAddrBytes decodes any Bech32 address string (lowercase or uppercase
+// ESI1..., or mixed-case normalized to lowercase) into raw address bytes for
+// case-insensitive byte comparison in AnteDecorators (L29 / L37).
+func decodeAnyESIAddrBytes(addr string) ([]byte, bool) {
+	if addr == "" {
+		return nil, false
+	}
+	if hrp, bz, err := bech32.DecodeAndConvert(addr); err == nil && hrp == AccountAddressPrefix && len(bz) > 0 {
+		return bz, true
+	}
+	if lower := strings.ToLower(addr); lower != addr {
+		if hrp, bz, err := bech32.DecodeAndConvert(lower); err == nil && hrp == AccountAddressPrefix && len(bz) > 0 {
+			return bz, true
+		}
+	}
+	return nil, false
 }
 
 // ESIStateKeeper manages ESI Chain's typed chain-level state in its own KVStore.
@@ -154,6 +207,7 @@ type ESIStateKeeper struct {
 	VestingCliffEndTime     collections.Item[int64]
 	VestingRestrictedAddrs  collections.KeySet[string]
 	ValidatorDelegationAddr collections.Item[string]
+	TreasuryAddr            collections.Item[[]byte]
 	bankKeeper              ESIStateBankKeeper
 	accountKeeper           ESIStateAccountKeeper
 	addrCodec               address.Codec
@@ -167,6 +221,7 @@ func NewESIStateKeeper(storeService corestore.KVStoreService, bankKeeper ESIStat
 		VestingCliffEndTime:     collections.NewItem(sb, VestingCliffEndTimePrefix, "vesting_cliff_end_time", collections.Int64Value),
 		VestingRestrictedAddrs:  collections.NewKeySet(sb, VestingRestrictedAddrsPrefix, "vesting_restricted_addrs", collections.StringKey),
 		ValidatorDelegationAddr: collections.NewItem(sb, ValidatorDelegationAddrPrefix, "validator_delegation_addr", collections.StringValue),
+		TreasuryAddr:            collections.NewItem(sb, TreasuryAddrPrefix, "treasury_addr", collections.BytesValue),
 		bankKeeper:              bankKeeper,
 		addrCodec:               defaultAccAddrCodec,
 	}
@@ -291,6 +346,41 @@ func (k *ESIStateKeeper) IsValidatorDelegationAddress(ctx context.Context, addr 
 	return bytes.Equal(candBz, poolBz), nil
 }
 
+// GetTreasuryAddressBytes returns the canonical raw address bytes of the Treasury pool (L37).
+func (k *ESIStateKeeper) GetTreasuryAddressBytes(ctx context.Context) ([]byte, bool, error) {
+	bz, err := k.TreasuryAddr.Get(ctx)
+	if err != nil {
+		if errors.Is(err, collections.ErrNotFound) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	if len(bz) == 0 {
+		return nil, false, nil
+	}
+	return bz, true, nil
+}
+
+// SetTreasuryAddressBytes stores the canonical raw address bytes of the Treasury pool (L37).
+func (k *ESIStateKeeper) SetTreasuryAddressBytes(ctx context.Context, bz []byte) error {
+	if len(bz) == 0 {
+		return fmt.Errorf("treasury address bytes must not be empty")
+	}
+	return k.TreasuryAddr.Set(ctx, bz)
+}
+
+// IsTreasuryAddressBytes reports whether raw address bytes equal the configured Treasury pool (L37).
+func (k *ESIStateKeeper) IsTreasuryAddressBytes(ctx context.Context, addrBytes []byte) (bool, error) {
+	if len(addrBytes) == 0 {
+		return false, nil
+	}
+	treasuryBytes, found, err := k.GetTreasuryAddressBytes(ctx)
+	if err != nil || !found {
+		return false, err
+	}
+	return bytes.Equal(treasuryBytes, addrBytes), nil
+}
+
 // IsVestingRestrictedAddress reports whether addr decodes to the same raw bytes
 // as any vested pool address restricted until cliff end (L1 + L29 / F-01).
 // Fails closed with ErrInvalidAddress if addr cannot be decoded with the app's address codec.
@@ -397,6 +487,13 @@ func (k *ESIStateKeeper) InitGenesis(ctx sdk.Context, gen ESIStateGenesis) error
 			return err
 		}
 	}
+	treasuryBytes, err := decodeCanonicalESIAddr(gen.TreasuryAddress)
+	if err != nil {
+		return fmt.Errorf("invalid treasury_address %q (L37): %w", gen.TreasuryAddress, err)
+	}
+	if err := k.TreasuryAddr.Set(ctx, treasuryBytes); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -426,11 +523,20 @@ func (k *ESIStateKeeper) ExportGenesis(ctx sdk.Context) (ESIStateGenesis, error)
 	if err != nil {
 		return ESIStateGenesis{}, err
 	}
+	treasuryBytes, foundTreasury, err := k.GetTreasuryAddressBytes(ctx)
+	if err != nil {
+		return ESIStateGenesis{}, err
+	}
+	var treasuryAddr string
+	if foundTreasury {
+		treasuryAddr = sdk.AccAddress(treasuryBytes).String()
+	}
 	return ESIStateGenesis{
 		TotalEverMinted:            v.String(),
 		VestingCliffEndTime:        cliffEnd,
 		VestingRestrictedAddresses: addrs,
 		ValidatorDelegationAddress: valDelAddr,
+		TreasuryAddress:            treasuryAddr,
 		OnChainFivePctCapEnabled:   false,
 	}, nil
 }

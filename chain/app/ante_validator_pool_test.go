@@ -24,6 +24,7 @@ func TestValidatorPoolNoVoteDecorator(t *testing.T) {
 		VestingCliffEndTime:        1797638400,
 		VestingRestrictedAddresses: []string{otherAcc},
 		ValidatorDelegationAddress: valDelAcc,
+		TreasuryAddress:            testTreasuryAddr(),
 		OnChainFivePctCapEnabled:   false,
 	}))
 

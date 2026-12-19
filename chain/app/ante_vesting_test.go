@@ -52,6 +52,7 @@ func TestVestingPoolRestrictionDecorator_AllBlockedMessagesBeforeCliff(t *testin
 	env := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
 	require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{
 		TotalEverMinted:            testESI(1_200_000_000).String(),
+		TreasuryAddress:            testTreasuryAddr(),
 		VestingCliffEndTime:        cliffEnd.Unix(),
 		VestingRestrictedAddresses: []string{founderAcc, investorAcc, ecoAcc, treasuryAcc},
 		ValidatorDelegationAddress: normalAcc,
@@ -209,6 +210,7 @@ func TestVestingPoolRestrictionDecorator_FailClosedAndEdgeCases(t *testing.T) {
 		env := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
 		require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{
 			TotalEverMinted:            testESI(1_200_000_000).String(),
+		TreasuryAddress:            testTreasuryAddr(),
 			VestingCliffEndTime:        cliffEnd.Unix(),
 			VestingRestrictedAddresses: []string{founderAcc, a2, a3, a4},
 			ValidatorDelegationAddress: founderAcc,

@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func testTreasuryAddr() string { a, _ := makeTestAddr(0x44); return a }
+
 func TestESIState_ExportImportPreservesTotalEverMintedAfterBurn(t *testing.T) {
 	genesis := testESI(1_200_000_000)
 	const bpy uint64 = 100
@@ -102,13 +104,14 @@ func validTestESIStateGenesis(totalEverMinted string) ESIStateGenesis {
 	a1, _ := makeTestAddr(0x11)
 	a2, _ := makeTestAddr(0x22)
 	a3, _ := makeTestAddr(0x33)
-	a4, _ := makeTestAddr(0x44)
+	a4, _ := makeTestAddr(0x66)
 	vd, _ := makeTestAddr(0x55)
 	return ESIStateGenesis{
 		TotalEverMinted:            totalEverMinted,
 		VestingCliffEndTime:        1797638400, // 2026-12-19T00:00:00Z
 		VestingRestrictedAddresses: []string{a1, a2, a3, a4},
 		ValidatorDelegationAddress: vd,
+		TreasuryAddress:            testTreasuryAddr(),
 		OnChainFivePctCapEnabled:   false,
 	}
 }

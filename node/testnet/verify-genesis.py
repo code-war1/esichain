@@ -193,6 +193,8 @@ def main():
         fail(f"esistate.vesting_restricted_addresses mismatch: actual={esistate.get('vesting_restricted_addresses')}, expected={expected_vested_addrs}")
     if esistate.get("validator_delegation_address") != book["validator-delegation"]["address"]:
         fail(f"esistate.validator_delegation_address mismatch: actual={esistate.get('validator_delegation_address')}")
+    if esistate.get("treasury_address") != book["treasury"]["address"]:
+        fail(f"esistate.treasury_address mismatch: actual={esistate.get('treasury_address')}")
     if esistate.get("on_chain_five_pct_cap_enabled") is not False:
         fail(f"esistate.on_chain_five_pct_cap_enabled must be False until >=20 validators are active (got {esistate.get('on_chain_five_pct_cap_enabled')})")
 
