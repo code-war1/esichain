@@ -227,3 +227,46 @@ func TestL25_SetCustomAnteHandlerPanicsOnNilBaseAnte(t *testing.T) {
 		},
 	)
 }
+
+// TestL25_CounterResetAfterBurnHaltsAndNeverRebuildsToReducedSupply verifies Item 15 / L25:
+// Initial 1.2B ESI supply -> burn 100M ESI -> supply is now 1.1B ESI -> delete/omit
+// total_ever_minted counter -> next mint / block / ExportGenesis MUST halt with a fatal
+// error wrapping ErrTotalEverMintedNotInitialized and NEVER rebuild total_ever_minted to 1.1B.
+func TestL25_CounterResetAfterBurnHaltsAndNeverRebuildsToReducedSupply(t *testing.T) {
+	initial := testESI(1_200_000_000)
+	burnAmt := testESI(100_000_000)
+	reducedSupply := initial.Sub(burnAmt) // 1.1B ESI
+
+	env := newMintTestEnv(t, initial, 100, true)
+
+	// Confirm total_ever_minted starts at 1.2B ESI.
+	got, found, err := env.stateKeeper.GetTotalEverMinted(env.ctx)
+	require.NoError(t, err)
+	require.True(t, found)
+	require.True(t, got.Equal(initial))
+
+	// Burn 100M ESI so current bank supply drops to 1.1B ESI.
+	env.bank.supply[testUesi] = reducedSupply
+	require.True(t, env.bank.GetSupply(env.ctx, testUesi).Amount.Equal(reducedSupply))
+
+	// Simulate counter deletion / corruption by removing total_ever_minted from esistate KVStore.
+	require.NoError(t, env.stateKeeper.TotalEverMinted.Remove(env.ctx))
+	_, found, err = env.stateKeeper.GetTotalEverMinted(env.ctx)
+	require.NoError(t, err)
+	require.False(t, found)
+
+	// Next block mint MUST halt with a fatal error and mint 0 tokens.
+	err = env.mintFn(env.ctx, &env.keeper)
+	require.Error(t, err, "ESICappedMintFn must fail closed when total_ever_minted is deleted after a burn")
+	require.ErrorIs(t, err, ErrTotalEverMintedNotInitialized)
+	require.True(t, env.bank.get(env.bank.everMinted, testUesi).IsZero(), "no tokens may be minted when counter is missing")
+
+	// Counter MUST remain absent — NEVER silently rebuilt to the reduced 1.1B supply.
+	_, foundAfter, err := env.stateKeeper.GetTotalEverMinted(env.ctx)
+	require.NoError(t, err)
+	require.False(t, foundAfter, "total_ever_minted must NEVER be rebuilt from reduced post-burn supply (1.1B)")
+
+	// ExportGenesis MUST also fail closed.
+	_, err = env.stateKeeper.ExportGenesis(env.ctx)
+	require.ErrorIs(t, err, ErrTotalEverMintedNotInitialized)
+}
