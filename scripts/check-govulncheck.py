@@ -1,27 +1,38 @@
 #!/usr/bin/env python3
 """Run govulncheck -json ./... and fail CI on any callable advisory not in security/govulncheck-allowlist.json (L16)."""
-import datetime
 import json
 import os
 import subprocess
 import sys
+from datetime import date
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALLOWLIST_PATH = os.path.join(REPO_ROOT, "security", "govulncheck-allowlist.json")
 
 
-def load_allowlist(path):
+def load_allowlist(path, today=None):
+    today = today or date.today()
     with open(path, "r", encoding="utf-8") as f:
         data = json.load(f)
     entries = {}
-    today = datetime.date.today()
     for item in data.get("allowlist", []):
-        for field in ("id", "module", "reason", "reviewed_date", "expires_at"):
+        for field in ("id", "module", "reason", "reviewed_date", "re_review_date", "expires_at"):
             if not isinstance(item.get(field), str) or not item[field].strip():
                 raise SystemExit(f"ERROR: invalid allowlist entry (missing {field}): {item}")
-        exp = datetime.date.fromisoformat(item["expires_at"])
-        if today > exp:
-            raise SystemExit(f"ERROR: allowlist entry {item['id']} expired on {item['expires_at']}; re-review or remediate")
+        try:
+            reviewed = date.fromisoformat(item["reviewed_date"])
+            re_review = date.fromisoformat(item["re_review_date"])
+            expires = date.fromisoformat(item["expires_at"])
+        except ValueError as exc:
+            raise SystemExit(f"ERROR: bad date in allowlist entry {item['id']}: {exc}")
+        if not reviewed <= re_review <= expires:
+            raise SystemExit(f"ERROR: {item['id']}: need reviewed_date <= re_review_date <= expires_at")
+        if (expires - reviewed).days > 90:
+            raise SystemExit(f"ERROR: {item['id']}: expires_at more than 90 days after reviewed_date")
+        if today > expires:
+            raise SystemExit(f"ERROR: allowlist entry {item['id']} EXPIRED on {item['expires_at']}; re-review required")
+        if today > re_review:
+            print(f"WARNING: allowlist entry {item['id']} re-review was due {item['re_review_date']}", file=sys.stderr)
         entries[item["id"]] = item
     return entries
 
@@ -77,7 +88,7 @@ def main():
         if oid in allowlist:
             allowlisted_seen.append(oid)
             entry = allowlist[oid]
-            print(f"ALLOWLISTED: {oid} ({entry['module']}) — {entry['reason']} [reviewed {entry['reviewed_date']}]")
+            print(f"ALLOWLISTED: {oid} ({entry['module']}) — {entry['reason']} [reviewed {entry['reviewed_date']}, re-review {entry['re_review_date']}, expires {entry['expires_at']}]")
         else:
             unexpected.append(info)
             print(f"UNEXPECTED:  {oid} ({info['module']}) — {info['summary']}", file=sys.stderr)

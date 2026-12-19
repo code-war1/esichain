@@ -34,6 +34,12 @@ esichaind version --long | grep cosmos_sdk_version
 
 ---
 
+## Step 2A — Mandatory Key & Upgrade-Binary Safety Rules (L9, L11, L24)
+
+- **Cosmovisor MUST run with `DAEMON_ALLOW_DOWNLOAD_BINARIES=false`.** Never let a node download upgrade binaries itself. For every upgrade, verify the binary's exact commit and SHA-256 checksum against the published Stage 2 release manifest (L24), and only then install it into `cosmovisor/upgrades/<name>/bin/`. In the systemd unit: `Environment="DAEMON_ALLOW_DOWNLOAD_BINARIES=false"`.
+- **NEVER run `esichaind keys import` on any file you did not create yourself.** Key import decodes OpenPGP ASCII armor through `golang.org/x/crypto/openpgp/armor`, which is affected by GO-2026-5932 (reachable via `esichaind keys export` / `keys import`). A crafted file from someone else could exploit it.
+- **Real founder and validator keys stay on hardware (L9).** Validator consensus keys live only with the remote signer (`cosmos-kms`); founder and multisig signer keys stay on hardware wallets. Never export or import them as files with `esichaind keys`.
+
 ## Step 3 — Set Up Each Sentry Node First
 
 Run on each **Sentry** server:
