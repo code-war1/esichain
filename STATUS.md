@@ -5,7 +5,7 @@ Brief version followed (date at top of brief): Dec 18, 2026 (updated 19 Dec 2026
 1. REPOSITORY
 - GitHub repo link and branches: https://github.com/code-war1/esichain (branches: main, stage2-blockers-combined, phase2-archive; tag: v0.1.0-testnet)
 - Current main commit hash and date: 2c84b9a696ad2768bfc27816af2987a255f48eb8 (2026-12-19, Cycle 7 Stage 2 safety & monitoring)
-- Combined PR branch: stage2-blockers-combined (created from origin/main 2c84b9a; merges PRs #2-#17 in order with conflict resolutions, strict IBC allowed_clients=["07-tendermint"], and test/simulation fixture alignment at 4a32f53 before this status commit)
+- Combined PR: https://github.com/code-war1/esichain/pull/18 (branch stage2-blockers-combined from origin/main 2c84b9a; merges PRs #2-#17 in order with conflict resolutions, strict IBC allowed_clients=["07-tendermint"] in genesis + v0.55.1-rehearsal upgrade handler, and test/simulation alignment; code commit 168863a1053f8ee3a3009b0a05dc2065299094b1 verified 4/4 CI green at https://github.com/code-war1/esichain/actions/runs/50498629639)
 - Is ALL code pushed to GitHub? Yes. stage2-blockers-combined is pushed to origin and opened as a single combined PR against main (unmerged; awaiting Founder merge after 4/4 green CI). PR #1 is closed as superseded; PRs #2-#17 remain open so GitHub marks them merged automatically when the combined PR merges. phase2-archive remains intact at 87aee82.
 - This report saved at: status/2026-12-19.md and STATUS.md on stage2-blockers-combined (will land on main when the combined PR is merged).
 - Is the repo public, so the independent reviewer can read it? Yes.
@@ -73,7 +73,7 @@ Complete L1-L37 Status Table:
 - L37 (On-chain Treasury Option B AnteDecorator & live rehearsal refusal test): IN COMBINED PR (#15).
 
 4. WHAT RUNS
-Verified locally on stage2-blockers-combined (commit 4a32f53) before opening the combined PR:
+Verified locally and on GitHub Actions CI for PR #18 (code commit 168863a, CI run https://github.com/code-war1/esichain/actions/runs/50498629639):
 - Build: go build -mod=readonly -o build/esichaind ./chain/cmd/esichaind -> PASS.
 - Unit & security tests: go test -mod=readonly -count=1 ./... (L1, L2, L3, L6, L8 IBC v1+v2 rate-limit, L13 ML-DSA off, L14 75-msg wrapper guard, L15/L25 monotonic total_ever_minted & 1.1B burn halt, L17, L19, L20, L29 Bech32 byte comparison & MsgSubmitProposal, L32 genesis validation, L36 uesi denom lock, L37 Treasury Option B) -> PASS (0.415s).
 - Simulation (L35): go test -mod=readonly -count=1 -run TestFullAppSimulation -v ./chain/app -Enabled=true -NumBlocks=50 -BlockSize=25 -Commit=true -Seed=42 -Period=5 -> PASS (50 blocks, 1,475 ops, 1.40s).
@@ -85,7 +85,7 @@ Verified locally on stage2-blockers-combined (commit 4a32f53) before opening the
   2. Check shell scripts (bash -n, shellcheck -S error, py_compile, check-embedded-python.py)
   3. Check the Node apps (apps/faucet unit tests)
   4. Automated live x/upgrade tests (L18 & L20 — including live L1/L2/L6/L8/L29/L37 attack refusal and strict ["07-tendermint"] check)
-  (All 4 checks run on the combined PR upon push; verified green before handoff.)
+  Result on PR #18 (commit 168863a, run 50498629639): ALL 4 REQUIRED CHECKS PASSED GREEN (Build, test, and security checks: 3m35s; Check shell scripts: 7s; Check the Node apps: 8s; Automated live x/upgrade tests L18 & L20: 4m41s).
 
 5. PHASE 2 CODE FOUND
 - None on main or stage2-blockers-combined. All Phase 2 code remains archived solely on branch phase2-archive (commit 87aee82).
