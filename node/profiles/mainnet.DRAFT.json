@@ -39,5 +39,11 @@
     "min_validators_hard_floor": 20,
     "max_single_validator_stake_pct": 10,
     "max_host_cloud_country_stake_pct": 33.3
+  },
+  "consensus": {
+    "block": {
+      "max_bytes": "4194304",
+      "max_gas": "60000000"
+    }
   }
 }

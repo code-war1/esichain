@@ -23,6 +23,7 @@ ESI_VALIDATOR_IP="${ESI_VALIDATOR_IP:-}"
 ESI_VALIDATOR_ID="${ESI_VALIDATOR_ID:-}"
 ESI_MONITORING_IP="${ESI_MONITORING_IP:-}"
 ESI_RPC_LADDR="${ESI_RPC_LADDR:-tcp://127.0.0.1:26657}"
+ESI_MEMPOOL_MAX_TXS_BYTES="${ESI_MEMPOOL_MAX_TXS_BYTES:-67108864}"
 ESI_MIN_GAS_PRICES="${ESI_MIN_GAS_PRICES:-0.005uesi}"
 
 ESI_PERSISTENT_PEERS=""
@@ -82,6 +83,9 @@ python3 "$SCRIPT_DIR/configure-node.py" \
   --validator-id "$ESI_VALIDATOR_ID" \
   --persistent-peers "$ESI_PERSISTENT_PEERS" \
   --min-gas-prices "$ESI_MIN_GAS_PRICES"
+
+# Enforce [mempool] max_txs_bytes (Item 15: 64MB default) with post-edit TOML verification.
+python3 "$SCRIPT_DIR/set-mempool-limits.py" "$ESI_HOME/config/config.toml" "$ESI_MEMPOOL_MAX_TXS_BYTES"
 
 # Strict post-edit verification (L21): abort immediately if any setting is not exact.
 python3 "$SCRIPT_DIR/verify-node-config.py" \
