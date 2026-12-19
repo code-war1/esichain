@@ -61,6 +61,7 @@ func TestL29_Bech32ByteComparison_L1_AllRestrictedMsgs(t *testing.T) {
 		VestingCliffEndTime:        cliffEnd.Unix(),
 		VestingRestrictedAddresses: []string{founderAcc, investorAcc, ecoAcc, treasuryAcc},
 		ValidatorDelegationAddress: valDelAcc,
+		TreasuryAddress:            treasuryAcc,
 	}))
 
 	cdc := newTestAnteCodec(t)
@@ -121,10 +122,9 @@ func TestL29_Bech32ByteComparison_L2_AllVoteMsgs(t *testing.T) {
 	normalAcc, _ := makeTestAddr(0x06)
 
 	env := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
-	require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{
-		TotalEverMinted:            testESI(1_200_000_000).String(),
-		ValidatorDelegationAddress: valDelAcc,
-	}))
+	g := validTestESIStateGenesis(testESI(1_200_000_000).String())
+	g.ValidatorDelegationAddress = valDelAcc
+	require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, g))
 
 	cdc := newTestAnteCodec(t)
 	dec := NewValidatorPoolNoVoteDecorator(env.stateKeeper, cdc)
@@ -179,17 +179,26 @@ func TestL29_ESIStateGenesis_StrictValidationAndPeriodicVestingCheck(t *testing.
 
 	// 1. Wrong count rejected
 	require.ErrorContains(t, (ESIStateGenesis{
+		VestingCliffEndTime:        1_800_000_000,
 		VestingRestrictedAddresses: []string{a1, a2, a3},
+		ValidatorDelegationAddress: valDel,
+		TreasuryAddress:            a4,
 	}).Validate(), "must contain exactly 4")
 
 	// 2. Uppercase address in genesis rejected
 	require.ErrorContains(t, (ESIStateGenesis{
+		VestingCliffEndTime:        1_800_000_000,
 		VestingRestrictedAddresses: []string{strings.ToUpper(a1), a2, a3, a4},
+		ValidatorDelegationAddress: valDel,
+		TreasuryAddress:            a4,
 	}).Validate(), "canonical lowercase")
 
 	// 3. Wrong prefix rejected
 	require.ErrorContains(t, (ESIStateGenesis{
+		VestingCliffEndTime:        1_800_000_000,
 		VestingRestrictedAddresses: []string{makeWrongPrefixAddr(0x11), a2, a3, a4},
+		ValidatorDelegationAddress: valDel,
+		TreasuryAddress:            a4,
 	}).Validate(), "invalid bech32")
 
 	// 4. Bad checksum rejected
@@ -228,6 +237,7 @@ func TestL29_ESIStateGenesis_StrictValidationAndPeriodicVestingCheck(t *testing.
 		VestingCliffEndTime:        1_800_000_000,
 		VestingRestrictedAddresses: []string{a1, a2, a3, a4},
 		ValidatorDelegationAddress: valDel,
+		TreasuryAddress:            a4,
 	}
 	require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, gen))
 

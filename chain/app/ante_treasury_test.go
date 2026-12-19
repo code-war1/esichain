@@ -38,11 +38,10 @@ func TestL37_TreasuryOptionBDecorator(t *testing.T) {
 	afterCliff := cliffEnd.Add(24 * time.Hour)
 
 	env := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
-	require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{
-		TotalEverMinted:     testESI(1_200_000_000).String(),
-		VestingCliffEndTime: cliffEnd.Unix(),
-		TreasuryAddress:     treasuryAcc,
-	}))
+	g := validTestESIStateGenesis(testESI(1_200_000_000).String())
+	g.VestingCliffEndTime = cliffEnd.Unix()
+	g.TreasuryAddress = treasuryAcc
+	require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, g))
 
 	// Export/import round-trip preserves canonical lowercase treasury_address.
 	exported, err := env.stateKeeper.ExportGenesis(env.ctx)
@@ -141,10 +140,15 @@ func TestL37_TreasuryOptionBDecorator(t *testing.T) {
 
 	// Genesis validation rejects missing, uppercase, wrong-prefix, or malformed treasury_address!
 	t.Run("genesis_validation_treasury_address", func(t *testing.T) {
-		require.ErrorContains(t, ESIStateGenesis{TotalEverMinted: "100"}.Validate(), "treasury_address must not be empty")
-		require.ErrorContains(t, ESIStateGenesis{TotalEverMinted: "100", TreasuryAddress: treasuryUpper}.Validate(), "canonical lowercase")
-		require.ErrorContains(t, ESIStateGenesis{TotalEverMinted: "100", TreasuryAddress: "cosmos1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqnrql8a"}.Validate(), "unexpected bech32 prefix")
-		require.ErrorContains(t, ESIStateGenesis{TotalEverMinted: "100", TreasuryAddress: "not-bech32"}.Validate(), "invalid treasury_address")
-		require.NoError(t, ESIStateGenesis{TotalEverMinted: "100", TreasuryAddress: treasuryAcc}.Validate())
+		withTreasury := func(addr string) ESIStateGenesis {
+			gen := validTestESIStateGenesis("100")
+			gen.TreasuryAddress = addr
+			return gen
+		}
+		require.ErrorContains(t, withTreasury("").Validate(), "treasury_address must not be empty")
+		require.ErrorContains(t, withTreasury(treasuryUpper).Validate(), "canonical lowercase")
+		require.ErrorContains(t, withTreasury("cosmos1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqnrql8a").Validate(), "unexpected bech32 prefix")
+		require.ErrorContains(t, withTreasury("not-bech32").Validate(), "invalid treasury_address")
+		require.NoError(t, withTreasury(treasuryAcc).Validate())
 	})
 }

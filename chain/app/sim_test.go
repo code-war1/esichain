@@ -13,27 +13,29 @@ import (
 
 	"cosmossdk.io/log/v2"
 	sdkmath "cosmossdk.io/math"
-	sdk "github.com/cosmos/cosmos-sdk/types"
-	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
-	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
-	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
-	govv1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
-	"github.com/cosmos/cosmos-sdk/store/v2"
-	storetypes "github.com/cosmos/cosmos-sdk/store/v2/types"
-	"github.com/cosmos/cosmos-sdk/x/feegrant"
-	upgradetypes "github.com/cosmos/cosmos-sdk/x/upgrade/types"
 	abci "github.com/cometbft/cometbft/abci/types"
 	cmtproto "github.com/cometbft/cometbft/proto/tendermint/types"
 	dbm "github.com/cosmos/cosmos-db"
 	"github.com/cosmos/cosmos-sdk/baseapp"
 	"github.com/cosmos/cosmos-sdk/client/flags"
+	"github.com/cosmos/cosmos-sdk/store/v2"
+	storetypes "github.com/cosmos/cosmos-sdk/store/v2/types"
 	simtestutil "github.com/cosmos/cosmos-sdk/testutil/sims"
+	sdk "github.com/cosmos/cosmos-sdk/types"
 	simulationtypes "github.com/cosmos/cosmos-sdk/types/simulation"
+	authtypes "github.com/cosmos/cosmos-sdk/x/auth/types"
+	vestingtypes "github.com/cosmos/cosmos-sdk/x/auth/vesting/types"
 	authzkeeper "github.com/cosmos/cosmos-sdk/x/authz/keeper"
+	banktypes "github.com/cosmos/cosmos-sdk/x/bank/types"
+	"github.com/cosmos/cosmos-sdk/x/feegrant"
+	govtypes "github.com/cosmos/cosmos-sdk/x/gov/types"
+	govv1 "github.com/cosmos/cosmos-sdk/x/gov/types/v1"
+	minttypes "github.com/cosmos/cosmos-sdk/x/mint/types"
 	"github.com/cosmos/cosmos-sdk/x/simulation"
 	simcli "github.com/cosmos/cosmos-sdk/x/simulation/client/cli"
 	slashingtypes "github.com/cosmos/cosmos-sdk/x/slashing/types"
 	stakingtypes "github.com/cosmos/cosmos-sdk/x/staking/types"
+	upgradetypes "github.com/cosmos/cosmos-sdk/x/upgrade/types"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
 )
@@ -61,7 +63,6 @@ func fauxMerkleModeOpt(bapp *baseapp.BaseApp) {
 func interBlockCacheOpt() func(*baseapp.BaseApp) {
 	return baseapp.SetInterBlockCache(store.NewCommitKVStoreCacheManager())
 }
-
 
 // simTargetMaxSupplyUesi caps random simulation genesis supply at 1.2B ESI (1.2e15 uesi),
 // leaving 300M ESI headroom below the 1.5B hard cap (MaxSupplyUesi) for block minting (L35).
@@ -154,6 +155,10 @@ func esiAppStateFn(bApp *App) simulationtypes.AppStateFn {
 			var govGen govv1.GenesisState
 			bApp.AppCodec().MustUnmarshalJSON(rawGov, &govGen)
 			if govGen.Params != nil {
+				// Also raise MinDeposit above any single sim account's balance so x/gov's
+				// SimulateMsgSubmitProposal (which randomly mutates x/mint MintDenom and
+				// x/staking BondDenom to random strings) cleanly skips rather than tripping L36.
+				govGen.Params.MinDeposit = sdk.NewCoins(sdk.NewCoin(ESIBondDenom, MaxSupplyUesi))
 				govGen.Params.ExpeditedMinDeposit = sdk.NewCoins(sdk.NewCoin(ESIBondDenom, MaxSupplyUesi))
 			}
 			appState[govtypes.ModuleName] = bApp.AppCodec().MustMarshalJSON(&govGen)
@@ -168,16 +173,65 @@ func esiAppStateFn(bApp *App) simulationtypes.AppStateFn {
 			bz[19] = tag
 			return sdk.AccAddress(bz).String()
 		}
+		// Ensure x/mint MintDenom and x/staking BondDenom are locked to uesi (L36).
+		if rawMint, ok := appState[minttypes.ModuleName]; ok {
+			var mintGen minttypes.GenesisState
+			bApp.AppCodec().MustUnmarshalJSON(rawMint, &mintGen)
+			mintGen.Params.MintDenom = ESIBondDenom
+			appState[minttypes.ModuleName] = bApp.AppCodec().MustMarshalJSON(&mintGen)
+		}
+		if rawStaking, ok := appState[stakingtypes.ModuleName]; ok {
+			var stakingGen stakingtypes.GenesisState
+			bApp.AppCodec().MustUnmarshalJSON(rawStaking, &stakingGen)
+			stakingGen.Params.BondDenom = ESIBondDenom
+			appState[stakingtypes.ModuleName] = bApp.AppCodec().MustMarshalJSON(&stakingGen)
+		}
+
+		// Register the 4 dedicated sim vesting pool addresses as PeriodicVestingAccounts in x/auth
+		// so L29's InitGenesis verification passes during simulation.
+		cliffEndUnix := genesisTimestamp.Unix() + 365*24*3600
+		vestingAddrs := []string{
+			simPoolAddr(0x01),
+			simPoolAddr(0x02),
+			simPoolAddr(0x03),
+			simPoolAddr(0x04),
+		}
+		if rawAuth, ok := appState[authtypes.ModuleName]; ok {
+			var authGen authtypes.GenesisState
+			bApp.AppCodec().MustUnmarshalJSON(rawAuth, &authGen)
+			existingAccts, err := authtypes.UnpackAccounts(authGen.Accounts)
+			if err != nil {
+				panic(fmt.Errorf("esiAppStateFn: unpack auth accounts: %w", err))
+			}
+			for _, addrStr := range vestingAddrs {
+				accBz, err := bApp.InterfaceRegistry().SigningContext().AddressCodec().StringToBytes(addrStr)
+				if err != nil {
+					panic(err)
+				}
+				base := authtypes.NewBaseAccount(sdk.AccAddress(accBz), nil, 0, 0)
+				bva, err := vestingtypes.NewBaseVestingAccount(base, sdk.NewCoins(sdk.NewCoin(ESIBondDenom, sdkmath.NewInt(1))), cliffEndUnix+3600)
+				if err != nil {
+					panic(err)
+				}
+				pva := vestingtypes.NewPeriodicVestingAccountRaw(bva, cliffEndUnix, vestingtypes.Periods{
+					{Length: 3600, Amount: sdk.NewCoins(sdk.NewCoin(ESIBondDenom, sdkmath.NewInt(1)))},
+				})
+				existingAccts = append(existingAccts, pva)
+			}
+			packed, err := authtypes.PackAccounts(existingAccts)
+			if err != nil {
+				panic(fmt.Errorf("esiAppStateFn: pack auth accounts: %w", err))
+			}
+			authGen.Accounts = packed
+			appState[authtypes.ModuleName] = bApp.AppCodec().MustMarshalJSON(&authGen)
+		}
+
 		esiGen := ESIStateGenesis{
-			TotalEverMinted:     totalUesi.String(),
-			VestingCliffEndTime: genesisTimestamp.Unix() + 365*24*3600,
-			VestingRestrictedAddresses: []string{
-				simPoolAddr(0x01),
-				simPoolAddr(0x02),
-				simPoolAddr(0x03),
-				simPoolAddr(0x04),
-			},
+			TotalEverMinted:            totalUesi.String(),
+			VestingCliffEndTime:        cliffEndUnix,
+			VestingRestrictedAddresses: vestingAddrs,
 			ValidatorDelegationAddress: simPoolAddr(0x05),
+			TreasuryAddress:            simPoolAddr(0x04),
 			OnChainFivePctCapEnabled:   false,
 		}
 		esiGenBz, err := json.Marshal(esiGen)

@@ -21,7 +21,7 @@ type mockTx struct {
 	msgs []sdk.Msg
 }
 
-func (m mockTx) GetMsgs() []sdk.Msg                 { return m.msgs }
+func (m mockTx) GetMsgs() []sdk.Msg                  { return m.msgs }
 func (m mockTx) GetMsgsV2() ([]proto.Message, error) { return nil, nil }
 
 func noopAnteNext(ctx sdk.Context, _ sdk.Tx, _ bool) (sdk.Context, error) {
@@ -210,7 +210,7 @@ func TestVestingPoolRestrictionDecorator_FailClosedAndEdgeCases(t *testing.T) {
 		env := newMintTestEnv(t, testESI(1_200_000_000), 100, true)
 		require.NoError(t, env.stateKeeper.InitGenesis(env.ctx, ESIStateGenesis{
 			TotalEverMinted:            testESI(1_200_000_000).String(),
-		TreasuryAddress:            testTreasuryAddr(),
+			TreasuryAddress:            testTreasuryAddr(),
 			VestingCliffEndTime:        cliffEnd.Unix(),
 			VestingRestrictedAddresses: []string{founderAcc, a2, a3, a4},
 			ValidatorDelegationAddress: founderAcc,
@@ -257,6 +257,7 @@ func TestL29_VestingBlocksMsgSubmitProposal(t *testing.T) {
 		VestingCliffEndTime:        cliffEnd.Unix(),
 		VestingRestrictedAddresses: []string{founderAcc, investorAcc, ecoAcc, treasuryAcc},
 		ValidatorDelegationAddress: valDelAcc,
+		TreasuryAddress:            treasuryAcc,
 	}))
 	dec := NewVestingPoolRestrictionDecorator(env.stateKeeper, cdc)
 
