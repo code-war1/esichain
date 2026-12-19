@@ -11,6 +11,16 @@ groups:
           summary: "ESI Chain block height stalled on {{ $labels.instance }}"
           description: "No new blocks produced for >30s. Follow docs/INCIDENT_RESPONSE.md P0 runbook."
 
+      - alert: ESINodeFallingBehind
+        expr: cometbft_consensus_height < (max(cometbft_consensus_height) - 10)
+        for: 1m
+        labels:
+          severity: critical
+          priority: P1
+        annotations:
+          summary: "Node {{ $labels.instance }} is >10 blocks behind network tip"
+          description: "Check sync status, peers, and disk I/O via node/stage2/daily-health-report.sh."
+
       - alert: ESIValidatorMissedBlocks
         expr: increase(cometbft_consensus_validator_missed_blocks[5m]) > 5
         for: 1m
@@ -19,6 +29,17 @@ groups:
           priority: P1
         annotations:
           summary: "Validator {{ $labels.instance }} missed >5 blocks in 5m"
+          description: "Check cosmos-kms connectivity, sentry peering, and CPU/disk load."
+
+      - alert: ESIValidatorJailed
+        expr: cometbft_consensus_validator_power == 0
+        for: 30s
+        labels:
+          severity: critical
+          priority: P0
+        annotations:
+          summary: "Validator {{ $labels.instance }} voting power is 0 (jailed or inactive)"
+          description: "Inspect slashing signing-info immediately and run unjail once root cause is fixed."
 
       - alert: ESILowPeerCount
         expr: cometbft_p2p_peers < 1
@@ -28,6 +49,7 @@ groups:
           priority: P1
         annotations:
           summary: "Node {{ $labels.instance }} has <1 connected peer"
+          description: "Verify sentry node health, persistent_peers, and UFW rules."
 
       - alert: ESISlowBlockTime
         expr: rate(cometbft_consensus_block_interval_seconds_sum[5m]) / rate(cometbft_consensus_block_interval_seconds_count[5m]) > 4.0
@@ -40,12 +62,13 @@ groups:
 
       - alert: ESIDiskSpaceHigh
         expr: (1 - (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"})) > 0.80
-        for: 5m
+        for: 2m
         labels:
           severity: warning
-          priority: P2
+          priority: P1
         annotations:
           summary: "Disk usage >80% on {{ $labels.instance }}"
+          description: "Prune old logs/snapshots or expand NVMe volume before disk fills."
 
       - alert: ESIMemoryHigh
         expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) > 0.85
@@ -55,3 +78,22 @@ groups:
           priority: P2
         annotations:
           summary: "RAM usage >85% on {{ $labels.instance }}"
+
+      - alert: ESICPUHigh
+        expr: (1 - avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+          priority: P2
+        annotations:
+          summary: "CPU usage >85% sustained for 5m on {{ $labels.instance }}"
+
+      - alert: ESIClockDriftHigh
+        expr: abs(node_timex_offset_seconds) > 0.25
+        for: 2m
+        labels:
+          severity: warning
+          priority: P1
+        annotations:
+          summary: "Server clock drift >250ms on {{ $labels.instance }}"
+          description: "Check chrony NTP sync (chronyc tracking); clock drift breaks CometBFT consensus."

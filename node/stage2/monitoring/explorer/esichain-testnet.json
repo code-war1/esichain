@@ -1,0 +1,30 @@
+{
+  "chain_name": "esichain-testnet",
+  "chain_id": "esi-stage2-private",
+  "pretty_name": "ESI Chain Stage 2 Testnet",
+  "coingecko": "",
+  "api": [
+    {
+      "provider": "ESI Stage 2 Sentry",
+      "address": "https://rest-testnet.YOUR_DOMAIN_HERE"
+    }
+  ],
+  "rpc": [
+    {
+      "provider": "ESI Stage 2 Sentry",
+      "address": "https://rpc-testnet.YOUR_DOMAIN_HERE"
+    }
+  ],
+  "sdk_version": "0.55.2",
+  "coin_type": "118",
+  "min_tx_fee": "5000",
+  "addr_prefix": "esi",
+  "assets": [
+    {
+      "base": "uesi",
+      "symbol": "ESI",
+      "exponent": "6",
+      "coingecko_id": ""
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Non-expert Stage 2 Sentry Node setup script (public P2P, private validator shielding, UFW, systemd).
+# Non-expert Stage 2 Sentry Node setup script (public P2P, validator shielding, full OS hardening).
+# Hardening applied by default: SSH keys only, UFW firewall, fail2ban, unattended-upgrades, chrony NTP.
 set -euo pipefail
 
 ESI_USER="${ESI_USER:-esichain}"
@@ -18,17 +19,43 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 [ -x "$ESI_BIN" ] || { echo "ERROR: $ESI_BIN not found or not executable" >&2; exit 1; }
 
-echo "=== [1/5] Creating dedicated user and data directory ==="
+echo "=== [1/6] Applying baseline OS hardening (SSH keys only, fail2ban, unattended-upgrades, chrony) ==="
+if command -v apt-get >/dev/null 2>&1; then
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq
+  apt-get install -y -qq ufw fail2ban unattended-upgrades chrony curl python3 >/dev/null
+  systemctl enable --now chrony fail2ban unattended-upgrades >/dev/null 2>&1 || true
+  cat > /etc/apt/apt.conf.d/20auto-upgrades <<'AUTO'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+AUTO
+fi
+
+mkdir -p /etc/ssh/sshd_config.d
+cat > /etc/ssh/sshd_config.d/99-esichain-hardening.conf <<'SSH'
+# ESI Chain Stage 2 SSH hardening (keys only — no password logins)
+PasswordAuthentication no
+PermitRootLogin prohibit-password
+PubkeyAuthentication yes
+ChallengeResponseAuthentication no
+KbdInteractiveAuthentication no
+X11Forwarding no
+SSH
+if command -v sshd >/dev/null 2>&1 && sshd -t 2>/dev/null; then
+  systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true
+fi
+
+echo "=== [2/6] Creating dedicated user and data directory ==="
 id -u "$ESI_USER" >/dev/null 2>&1 || useradd --system --home-dir "$ESI_HOME" --shell /usr/sbin/nologin "$ESI_USER"
 mkdir -p "$ESI_HOME"
 chown -R "$ESI_USER:$ESI_USER" "$ESI_HOME"
 
-echo "=== [2/5] Initializing sentry config ==="
+echo "=== [3/6] Initializing sentry config ==="
 if [ ! -f "$ESI_HOME/config/config.toml" ]; then
   sudo -u "$ESI_USER" "$ESI_BIN" init "$ESI_MONIKER" --chain-id "$ESI_CHAIN_ID" --default-denom uesi --home "$ESI_HOME" >/dev/null
 fi
 
-echo "=== [3/5] Configuring sentry peering & private_peer_ids ==="
+echo "=== [4/6] Configuring sentry peering & private_peer_ids ==="
 python3 - "$ESI_HOME/config/config.toml" "$ESI_HOME/config/app.toml" "$ESI_VALIDATOR_ID" "$ESI_VALIDATOR_IP" "$ESI_MIN_GAS_PRICES" <<'PY'
 import re, sys
 cfg_path, app_path, val_id, val_ip, min_gas = sys.argv[1:6]
@@ -49,11 +76,11 @@ open(app_path, "w").write(app)
 PY
 chown -R "$ESI_USER:$ESI_USER" "$ESI_HOME"
 
-echo "=== [4/5] Configuring UFW firewall (public P2P 26656 open, metrics restricted) ==="
+echo "=== [5/6] Configuring UFW firewall (public P2P 26656 open, metrics restricted) ==="
 if command -v ufw >/dev/null 2>&1; then
   ufw default deny incoming
   ufw default allow outgoing
-  ufw allow 22/tcp comment 'SSH'
+  ufw allow 22/tcp comment 'SSH (key-only + fail2ban)'
   ufw allow 26656/tcp comment 'ESI Public P2P'
   if [ -n "$ESI_MONITORING_IP" ]; then
     ufw allow from "$ESI_MONITORING_IP" to any port 26660 proto tcp comment 'Prometheus CometBFT metrics'
@@ -62,7 +89,7 @@ if command -v ufw >/dev/null 2>&1; then
   ufw --force enable
 fi
 
-echo "=== [5/5] Installing systemd service ==="
+echo "=== [6/6] Installing systemd service ==="
 cat > /etc/systemd/system/esichaind.service <<UNIT
 [Unit]
 Description=ESI Chain Sentry Node
@@ -87,7 +114,7 @@ UNIT
 systemctl daemon-reload
 NODE_ID=$(sudo -u "$ESI_USER" "$ESI_BIN" comet show-node-id --home "$ESI_HOME")
 echo ""
-echo "Sentry setup complete!"
+echo "Sentry setup & hardening complete!"
 echo "  Sentry Node ID : $NODE_ID"
 echo "  Pass ESI_SENTRY_PEER='$NODE_ID@<THIS_SENTRY_IP>:26656' when running setup-validator.sh."
 echo "  After validator setup, add the validator Node ID to private_peer_ids in $ESI_HOME/config/config.toml."

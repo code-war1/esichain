@@ -1,131 +1,149 @@
-# ESI Chain — Stage 2 Non-Expert Step-by-Step Setup Guide
+# ESI Chain — Non-Expert Stage 2 Setup, Monitoring & Operations Guide
 
-This guide walks through setting up a **4-validator Stage 2 Private Testnet** with **sentry nodes**, **`cosmos-kms`** remote signing, and **Prometheus + Grafana** monitoring once the Founder has rented the servers. Every command can be copy-pasted.
-
----
-
-## Before You Start (Checklist)
-
-1. Rent **4 validator servers** (Dedicated CPU, Ubuntu 24.04 LTS) across **4 providers** (see `SERVER_SPECS_AND_COSTS.md`).
-2. Rent **4 sentry servers** (1 paired with each validator) and **1 monitoring server**.
-3. Write down each server's IP address in a private table:
-   - `VAL1_IP`, `SENTRY1_IP` (Provider 1 — e.g. Hetzner)
-   - `VAL2_IP`, `SENTRY2_IP` (Provider 2 — e.g. OVH)
-   - `VAL3_IP`, `SENTRY3_IP` (Provider 3 — e.g. Scaleway)
-   - `VAL4_IP`, `SENTRY4_IP` (Provider 4 — e.g. Vultr)
-   - `MON_IP` (Monitoring host)
-4. Use SSH keys (disable password login) on every server.
+> **Plain-English copy-paste guide** for launching and safely running your Stage 2 Private Testnet servers (Ubuntu 24.04 LTS). **NO servers are provisioned automatically** — rent only **1–2 validators** (plus their sentries and 1 monitoring host) from Russia-payable non-Russian data centres (**FirstVDS** Netherlands/Kazakhstan and/or **Timeweb Cloud** Amsterdam/Frankfurt/Almaty — see `docs/stage2/SERVER_SPECS_AND_COSTS.md`). Volunteer operators run the other 2–3 validators.
 
 ---
 
-## Step 1: Install `esichaind` Binary on Every Validator & Sentry
+## Step 1 — Before You Run Any Script (SSH Keys First!)
 
-SSH into each server and build (or download & verify SHA-256 of) `esichaind`:
+1. When creating each Ubuntu 24.04 LTS server in FirstVDS or Timeweb Cloud, **upload your SSH public key** (`~/.ssh/id_ed25519.pub`) during server creation.
+2. Test logging in with your SSH key (`ssh root@<SERVER_IP>`) **before** running the setup scripts — our scripts automatically disable SSH password logins (`PasswordAuthentication no`), enable `fail2ban`, enable `unattended-upgrades`, enable `chrony` NTP, and lock down the UFW firewall.
+
+---
+
+## Step 2 — Install the `esichaind` Binary (SDK `v0.55.2`) on Each Node
+
+Stage 2 starts **directly on Cosmos SDK `v0.55.2`** (L20) with **`cosmos-kms` enabled from Day 1** (TMKMS is deprecated and NOT used):
 
 ```bash
-# Option A: Build from the verified git commit on the server (requires Go 1.26.12+)
+# Build from the verified release commit on your build machine or node (Go 1.27+):
 git clone https://github.com/code-war1/esichain.git
 cd esichain
 go build -o /usr/local/bin/esichaind ./chain/cmd/esichaind
-esichaind version --long | grep -E 'cosmos_sdk_version|cometbft'
+esichaind version --long | grep cosmos_sdk_version
 ```
-
-*(If downloading a pre-built release binary, always verify `sha256sum esichaind` against the published checksum before copying it to `/usr/local/bin/esichaind`.)*
 
 ---
 
-## Step 2: Set Up Each Sentry Node First (Repeat on Sentries 1–4)
+## Step 3 — Set Up Each Sentry Node First
 
-On **Sentry 1** (and repeat for Sentries 2, 3, 4):
+Run on each **Sentry** server:
 
 ```bash
-cd esichain
 sudo ESI_MONIKER="esi-sentry-1" \
-     ESI_CHAIN_ID="esi-stage2-private" \
-     ESI_VALIDATOR_IP="<VAL1_PRIVATE_OR_VPN_IP>" \
-     ESI_MONITORING_IP="<MON_IP>" \
-     ./node/stage2/setup-sentry.sh
+     ESI_MONITORING_IP="<MONITORING_SERVER_IP>" \
+     bash node/stage2/setup-sentry.sh
 ```
 
-The script prints the **Sentry Node ID** (for example `a1b2c3...@<SENTRY1_IP>:26656`). Save all 4 Sentry Node IDs!
+Write down the printed **Sentry Node ID** (you need it for Step 4).
 
 ---
 
-## Step 3: Set Up Each Validator Node (Repeat on Validators 1–4)
+## Step 4 — Set Up Each Validator Node & `cosmos-kms`
 
-On **Validator 1** (and repeat for Validators 2, 3, 4):
+Run on each **Validator** server (replaces `<SENTRY_NODE_ID>` and `<SENTRY_IP>` from Step 3):
 
 ```bash
-cd esichain
 sudo ESI_MONIKER="esi-val-1" \
-     ESI_CHAIN_ID="esi-stage2-private" \
-     ESI_SENTRY_PEER="<SENTRY1_NODE_ID>@<SENTRY1_IP>:26656" \
-     ESI_SENTRY_IP="<SENTRY1_IP>" \
-     ESI_KMS_IP="<KMS1_IP_OR_127.0.0.1>" \
-     ESI_MONITORING_IP="<MON_IP>" \
-     ./node/stage2/setup-validator.sh
+     ESI_SENTRY_PEER="<SENTRY_NODE_ID>@<SENTRY_IP>:26656" \
+     ESI_SENTRY_IP="<SENTRY_IP>" \
+     ESI_MONITORING_IP="<MONITORING_SERVER_IP>" \
+     bash node/stage2/setup-validator.sh
 ```
 
-What this script automatically configures:
-- Creates a dedicated `esichain` Linux user.
-- Configures UFW firewall: **closes public P2P, RPC, REST, and gRPC**; allows P2P **only** from its paired Sentry IP, metrics `:26660` only from `MON_IP`, and KMS port `:26659` only from `KMS_IP`.
-- Sets `pex = false` and `persistent_peers = "<SENTRY_PEER>"` in `config.toml`.
-- Installs the `esichaind.service` systemd unit (disabled until genesis is copied).
-
-Record the **Validator Node ID** printed at the end, then add it to `private_peer_ids` on its paired Sentry node.
-
----
-
-## Step 4: Set Up `cosmos-kms` Remote Signer (Required for v0.55+)
-
-> **Note:** TMKMS is deprecated from Cosmos SDK v0.55 onward. All ESI Chain validators use **`cosmos-kms`**.
-
-On each validator's KMS host (or isolated local `cosmos-kms` user during Stage 2):
+Then configure **`cosmos-kms`** on the validator (or dedicated KMS host) from Day 1:
 
 ```bash
-cd esichain
-sudo ESI_CHAIN_ID="esi-stage2-private" \
-     ESI_VALIDATOR_ADDR="tcp://<VAL1_PRIVATE_IP>:26659" \
-     ./node/stage2/setup-cosmos-kms.sh
+sudo bash node/stage2/setup-cosmos-kms.sh
 ```
 
-Follow the printed instructions to import/generate the validator consensus key inside `cosmos-kms` (never commit real keys to git or store them unencrypted on shared disks), set `priv_validator_laddr = "tcp://0.0.0.0:26659"` (bound to the private/VPN interface) in the validator's `config.toml`, and remove `priv_validator_key.json` from the validator host once `cosmos-kms` is verified signing.
+Finally, copy the shared Stage 2 `genesis.json` to `/var/lib/esichain/config/genesis.json`, add the printed **Validator Node ID** to `private_peer_ids` on your paired sentry, and start both nodes:
+
+```bash
+sudo systemctl enable --now esichaind
+```
 
 ---
 
-## Step 5: Distribute Genesis & Start the Network
+## Step 5 — Set Up Monitoring, Telegram Alerts & Phone Explorer
 
-1. Copy the verified Stage 2 `genesis.json` (validated with `esichaind genesis validate-genesis` and `node/testnet/verify-genesis.py`) to `/var/lib/esichain/config/genesis.json` on all 4 validators and all 4 sentries.
-2. Verify `sha256sum /var/lib/esichain/config/genesis.json` matches identically on all 8 nodes.
-3. On each Sentry, add the other 3 Sentries to `persistent_peers` in `/var/lib/esichain/config/config.toml`.
-4. Start Sentries first, then `cosmos-kms`, then Validators:
+Run on your **Monitoring Host** (Docker + Docker Compose installed):
+
+### 5A. Configure Telegram Bot Alerts
+1. Open Telegram, message `@BotFather`, run `/newbot`, and copy the **Bot Token**.
+2. Create a private Telegram alert group, add your bot to it, send a test message, and fetch the group **Chat ID** (negative integer like `-1001234567890`).
+3. Edit `node/stage2/monitoring/alertmanager.yml` on the Monitoring host and replace `YOUR_TELEGRAM_BOT_TOKEN` and `0` (`chat_id`). **Never commit real tokens to git.**
+4. Edit `node/stage2/monitoring/prometheus.yml` with the private IPs of all validators and sentries.
+
+### 5B. Configure the Phone-Friendly Testnet Explorer (Ping.pub)
+1. Edit `node/stage2/monitoring/explorer/esichain-testnet.json` and set your sentry HTTPS RPC & REST URLs.
+2. Start Prometheus, Alertmanager, Grafana, and Ping.pub Explorer together:
    ```bash
-   sudo systemctl enable --now esichaind
-   sudo journalctl -u esichaind -f
+   cd node/stage2/monitoring
+   docker compose up -d
    ```
+3. Place Caddy or Nginx with HTTPS in front of `127.0.0.1:8080` (explorer) and bookmark it on your phone to view validator uptime, missed blocks, and proposals anytime.
+
+### 5C. Set Up an Outside Uptime Check (Independent of Your Servers)
+If your entire monitoring server goes down, it cannot send alerts. Add a free external check using **UptimeRobot** or **Healthchecks.io**:
+- Monitor your public sentry RPC endpoint (`https://rpc-testnet.YOUR_DOMAIN/status`) every 5 minutes.
+- Point UptimeRobot / Healthchecks.io alerts to your **Telegram** or email so you are notified even if the monitoring host itself is offline.
 
 ---
 
-## Step 6: Start the Monitoring Stack (On `MON_IP`)
+## Step 6 — Daily 1-Minute Health Check (Copy-Paste Safe)
 
-On the **Monitoring Host**:
+Run this one command on each Founder validator/sentry once per day:
 
 ```bash
-cd esichain/node/stage2/monitoring
-# Edit prometheus.yml to replace VAL1_IP..VAL4_IP and SENTRY1_IP..SENTRY4_IP with real IPs
-docker compose up -d
+sudo ESI_VALOPER_ADDR="esivaloper1..." bash node/stage2/daily-health-report.sh
 ```
 
-Open Grafana at `http://<MON_IP>:3000` (put behind HTTPS / VPN before exposing) and verify all 4 validators and 4 sentries report `UP`, block height is advancing, missed blocks = 0, and Alertmanager routes test alerts to the private validator alert channel (`docs/INCIDENT_RESPONSE.md`).
+- Prints plain-English `[OK]` or `[PROBLEM]` for service status, block height, sync, peers, jailed status, disk %, RAM %, CPU load, clock sync, and failed SSH count.
+- **Key-safe by design:** never reads or prints private keys, mnemonics, `priv_validator_key.json`, `node_key.json`, or tokens — safe to copy-paste for review.
 
 ---
 
-## Step 7: Days 15–30 Real `v0.55` Upgrade & `cosmos-kms` Cutover Checklist
+## Step 7 — Weekly 10-Minute Operator Checklist
 
-1. Pass governance `MsgSoftwareUpgrade` proposal for plan `"v0.55"` at target height `H`.
-2. Wait for all 4 validators to halt cleanly at height `H` (`UPGRADE "v0.55" NEEDED`).
-3. Back up `/var/lib/esichain/data` on every validator (rollback safety).
-4. Replace `/usr/local/bin/esichaind` with the verified `v0.55.2` binary on all 4 validators and 4 sentries.
-5. Verify `cosmos-kms` is active on all 4 validators (TMKMS retired).
-6. Start all nodes: `sudo systemctl start esichaind`.
-7. Confirm blocks resume past `H + 1`, `x/params` is removed, `ratelimit` module is active, and ML-DSA-65 remains OFF (`pub_key_types == ["ed25519"]`).
+Every Sunday, take 10 minutes to verify these 5 items:
+
+1. **Alerts reviewed:** Check Telegram alert history and Grafana — confirm zero unresolved warnings.
+2. **Disk space:** Confirm every node is well below 80% disk usage (`df -h /`) and track weekly GB growth.
+3. **Software version match:** Confirm all 4 validators run the exact same `esichaind version` and commit hash.
+4. **Failed-login log:** Check `sudo fail2ban-client status sshd` and `/var/log/auth.log` to verify brute-force IPs are being banned and zero unexpected logins occurred.
+5. **Node config backup (NEVER keys):** Back up `config.toml`, `app.toml`, `genesis.json`, and `node/stage2/monitoring/*.yml` (without tokens) off-server. **Never copy `priv_validator_key.json` or KMS keys into cloud backups or git.**
+
+---
+
+## Step 8 — Planned Alert Break Tests (Before Declaring Stage 2 Ready)
+
+Never trust an alert you have never seen fire. Run these 3 safe break tests during Days 1–14 (or Days 31–45) and confirm every Telegram alert fires AND resolves:
+
+### Break Test 1 — Deliberately Stop a Node
+```bash
+sudo systemctl stop esichaind
+# Wait 1-2 minutes -> confirm Telegram receives ESIChainHalt / ESIValidatorMissedBlocks (and UptimeRobot if sentry).
+sudo systemctl start esichaind
+# Confirm Telegram receives [RESOLVED] and daily-health-report.sh shows [OK].
+```
+
+### Break Test 2 — Safely Fill Disk Past 80% with a Dummy File
+```bash
+# Create a temporary dummy file pushing root disk to ~82% (adjust size to your free space; leave >= 5 GB free!):
+sudo fallocate -l 30G /tmp/esi-disk-alert-test.bin
+df -h /
+# Wait 2-3 minutes -> confirm Telegram receives ESIDiskSpaceHigh (>80%).
+sudo rm -f /tmp/esi-disk-alert-test.bin
+# Confirm Telegram receives [RESOLVED].
+```
+
+### Break Test 3 — Temporarily Cut a P2P Network Link
+```bash
+# On a validator, temporarily deny P2P from its sentry IP:
+sudo ufw insert 1 deny from <SENTRY_IP> to any port 26656 proto tcp
+# Wait 1-2 minutes -> confirm Telegram receives ESILowPeerCount (<1 peer).
+# Immediately remove rule #1 to restore peering:
+sudo ufw delete 1
+# Confirm Telegram receives [RESOLVED] and peers reconnect.
+```

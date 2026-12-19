@@ -17,6 +17,10 @@ services:
     image: prom/alertmanager:v0.28.1
     container_name: esi-alertmanager
     restart: unless-stopped
+    volumes:
+      - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
     ports:
       - '127.0.0.1:9093:9093'
 
@@ -33,6 +37,17 @@ services:
       - '127.0.0.1:3000:3000'
     depends_on:
       - prometheus
+
+  # Phone-friendly testnet block explorer (Ping.pub)
+  # Replace RPC/REST endpoints in ./explorer/esichain-testnet.json before exposing via HTTPS reverse proxy.
+  explorer:
+    image: ghcr.io/ping-pub/explorer:latest
+    container_name: esi-explorer
+    restart: unless-stopped
+    volumes:
+      - ./explorer/esichain-testnet.json:/usr/share/nginx/html/chains/mainnet/esichain-testnet.json:ro
+    ports:
+      - '127.0.0.1:8080:80'
 
 volumes:
   prometheus_data:
