@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Run govulncheck -json ./... and fail CI on any callable advisory not in security/govulncheck-allowlist.json (L16)."""
+import datetime
 import json
 import os
 import subprocess
@@ -13,10 +14,14 @@ def load_allowlist(path):
     with open(path, "r", encoding="utf-8") as f:
         data = json.load(f)
     entries = {}
+    today = datetime.date.today()
     for item in data.get("allowlist", []):
-        for field in ("id", "module", "reason", "reviewed_date"):
+        for field in ("id", "module", "reason", "reviewed_date", "expires_at"):
             if not isinstance(item.get(field), str) or not item[field].strip():
                 raise SystemExit(f"ERROR: invalid allowlist entry (missing {field}): {item}")
+        exp = datetime.date.fromisoformat(item["expires_at"])
+        if today > exp:
+            raise SystemExit(f"ERROR: allowlist entry {item['id']} expired on {item['expires_at']}; re-review or remediate")
         entries[item["id"]] = item
     return entries
 

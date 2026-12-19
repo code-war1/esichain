@@ -1,12 +1,13 @@
 {
-  "schema_version": 1,
-  "description": "Reviewed allowlist of known upstream transitive Cosmos SDK govulncheck advisories not reachable in ESI Chain (L16, updated for SDK v0.55.2 / ibc-go v11.3.0).",
+  "schema_version": 2,
+  "description": "Time-bounded reviewed allowlist for govulncheck advisories in ESI Chain (L16 / L26 / F-15). scripts/check-govulncheck.py checks only symbol-reachable advisories reported by govulncheck and FAILS CI if any allowlist entry is past its expires_at date.",
   "allowlist": [
     {
       "id": "GO-2026-5932",
       "module": "golang.org/x/crypto/openpgp",
-      "reason": "Transitive Cosmos SDK keyring armor utility; ESI Chain consensus and validator signing do not use openpgp key encryption.",
-      "reviewed_date": "2026-12-19"
+      "reason": "Reachable only via Cosmos SDK's legacy ASCII-armored keyring export/import CLI helper (cosmos/cosmos-sdk/crypto/keyring). ESI Chain consensus, CometBFT signing, and Stage 2 cosmos-kms do not invoke OpenPGP key armoring; tracked for removal once upstream Cosmos SDK drops golang.org/x/crypto/openpgp.",
+      "reviewed_date": "2026-12-19",
+      "expires_at": "2027-03-19"
     }
   ]
 }
